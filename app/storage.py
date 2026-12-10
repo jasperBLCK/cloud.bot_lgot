@@ -18,6 +18,16 @@ SEED_FILE = DATA_DIR / "measures.json"
 _SERVICE_FIELDS = {"expected_version"}
 
 
+# Поля, которые редактор может менять, не отправляя карточку на повторную проверку юристом.
+_NON_CONTENT_FIELDS = {"status", "next_review_at"}
+_NEEDS_REVIEWER = ("Публиковать можно только карточку, подтверждённую проверяющим (юристом). "
+                   "Сохраните её как черновик — она появится в очереди на подтверждение.")
+
+
+class NotAllowed(Exception):
+    """Действие не разрешено роли сотрудника."""
+
+
 class VersionConflict(Exception):
     """Карточку успел изменить другой редактор."""
 
@@ -69,6 +79,10 @@ class MeasureStore:
         conn.execute(
             insert(db.audit_log).values(at=_now(), actor=actor, action=action, measure_id=measure_id, details=details)
         )
+
+    def record_audit(self, actor: str, action: str, details: Optional[dict] = None) -> None:
+        with self._engine.begin() as conn:
+            self._audit(conn, actor, action, None, details)
 
     def _save(self, conn: Connection, old: Measure, new: Measure, note: str, actor: str, action: str,
               details: Optional[dict] = None) -> Measure:
@@ -180,8 +194,14 @@ class MeasureStore:
 
     # --- запись ---
 
-    def create(self, measure: Measure, note: str = "Создание карточки", actor: str = "editor") -> Measure:
+    def create(self, measure: Measure, note: str = "Создание карточки", actor: str = "editor",
+               role: str = "admin") -> Measure:
         from app.legal import ACTS
+
+        if role == "editor":
+            if measure.status == "published":
+                raise NotAllowed(_NEEDS_REVIEWER)
+            measure = measure.model_copy(update={"verification": "needs_expert"})
 
         unknown = [r.act_id for r in measure.legal_refs if r.act_id not in ACTS]
         if unknown:
@@ -200,7 +220,7 @@ class MeasureStore:
         return measure
 
     def update(self, measure_id: str, patch: MeasureUpdate, note: str = "Обновление карточки",
-               actor: str = "editor") -> Measure:
+               actor: str = "editor", role: str = "admin") -> Measure:
         from app.legal import ACTS
 
         updates = patch.model_dump(exclude_unset=True)
@@ -215,6 +235,16 @@ class MeasureStore:
                     "Обновите страницу, чтобы не затереть чужие правки."
                 )
             data = existing.model_dump()
+            if role == "editor":
+                updates.pop("verification", None)
+                content_changed = any(
+                    k not in _NON_CONTENT_FIELDS and data.get(k) != v for k, v in updates.items()
+                )
+                if content_changed:
+                    updates["verification"] = "needs_expert"
+                publishing = updates.get("status", existing.status) == "published"
+                if publishing and (content_changed or existing.verification != "source_checked"):
+                    raise NotAllowed(_NEEDS_REVIEWER)
             data.update(updates)
             data["version"] = existing.version + 1
             data["legal_state"] = existing.legal_state
@@ -288,6 +318,27 @@ class MeasureStore:
             )
             return self._save(conn, existing, updated, "Редактор подтвердил соответствие действующей редакции",
                               actor, "legal_confirm")
+
+    def approve(self, measure_id: str, reviewer_name: str, expected_version: Optional[int] = None,
+                publish: bool = False, actor: str = "reviewer") -> Measure:
+        """Проверяющий подтвердил карточку по первоисточнику (и при желании сразу публикует)."""
+        with self._engine.begin() as conn:
+            existing = self._get(conn, measure_id)
+            if not existing:
+                raise KeyError(f"Карточка '{measure_id}' не найдена.")
+            if expected_version is not None and expected_version != existing.version:
+                raise VersionConflict("Карточка изменилась, пока вы её проверяли. Обновите страницу.")
+            if existing.legal_state != "ok":
+                raise ValueError("Сначала разберите изменение закона-источника по этой карточке.")
+            updated = existing.model_copy(update={
+                "verification": "source_checked", "editor": reviewer_name,
+                "verified_at": _now().date().isoformat(), "version": existing.version + 1,
+                "status": "published" if publish else existing.status,
+            })
+            if updated.status == "published":
+                self.validate_for_publish(updated)
+            return self._save(conn, existing, updated, "Проверяющий подтвердил карточку по первоисточнику",
+                              actor, "approve", {"published": updated.status == "published"})
 
     def reset_to_seed(self, actor: str = "editor") -> list[Measure]:
         with self._engine.begin() as conn:

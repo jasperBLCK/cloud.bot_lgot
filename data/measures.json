@@ -532,7 +532,14 @@
     "where_to_apply": "Учебное заведение (соцотдел, деканат или бухгалтерия)",
     "priority": 50,
     "verification": "needs_expert",
-    "legal_refs": [],
+    "legal_refs": [
+      {
+        "act_id": "SMOL-89-Z",
+        "article": "*",
+        "checked_edition": null,
+        "checked_fingerprint": null
+      }
+    ],
     "legal_state": "ok",
     "legal_note": null
   },

@@ -170,3 +170,82 @@ def test_client_cannot_forge_legal_fingerprint(api):
     refs = r.json()["legal_refs"]
     assert refs[0]["checked_fingerprint"] == real
     assert refs[1]["checked_fingerprint"] is None
+
+
+def _new_staff(client, login, role):
+    r = client.post("/api/editor/staff", headers=H, json={"login": login, "name": f"Тест {role}", "role": role})
+    assert r.status_code == 201, r.text
+    return {"X-Editor-Token": r.json()["token"]}
+
+
+def test_roles_editor_cannot_publish_unreviewed_card(api):
+    """Редактор готовит карточку, публикует её только проверяющий (юрист)."""
+    client, _ = api
+    editor, reviewer = _new_staff(client, "ivanova", "editor"), _new_staff(client, "petrov", "reviewer")
+    assert client.get("/api/editor/me", headers=editor).json()["role"] == "editor"
+
+    card = next(m for m in client.get("/api/editor/measures", headers=editor).json()["items"]
+                if m["id"] == "fed-free-legal-aid")
+    assert card["status"] == "published" and card["verification"] == "source_checked"
+
+    # правка текста опубликованной карточки без проверки — нельзя
+    r = client.patch("/api/editor/measures/fed-free-legal-aid", headers=editor,
+                     json={"short_description": "Новый текст", "expected_version": card["version"]})
+    assert r.status_code == 403
+    # редактор не может сам себе поставить отметку о проверке
+    r = client.patch("/api/editor/measures/fed-free-legal-aid", headers=editor,
+                     json={"short_description": "Новый текст", "status": "draft", "verification": "source_checked"})
+    assert r.status_code == 200 and r.json()["verification"] == "needs_expert"
+    draft = r.json()
+    assert client.patch("/api/editor/measures/fed-free-legal-aid", headers=editor,
+                        json={"status": "published"}).status_code == 403
+    # служебные поля (срок проверки) редактор менять может
+    # проверяющий подтверждает и публикует
+    assert client.post("/api/editor/measures/fed-free-legal-aid/approve", headers=editor, json={}).status_code == 403
+    r = client.post("/api/editor/measures/fed-free-legal-aid/approve", headers=reviewer,
+                    json={"expected_version": draft["version"], "publish": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "published" and r.json()["verification"] == "source_checked"
+    assert r.json()["editor"] == "Тест reviewer"
+
+    actors = {(a["actor"], a["action"]) for a in client.get("/api/editor/audit", headers=H).json()["items"]}
+    assert ("ivanova", "update") in actors and ("petrov", "approve") in actors and ("admin", "staff_create") in actors
+
+
+def test_staff_management_is_admin_only_and_tokens_revocable(api):
+    client, _ = api
+    editor = _new_staff(client, "sidorova", "editor")
+    assert client.get("/api/editor/staff", headers=editor).status_code == 403
+    assert client.post("/api/editor/staff", headers=editor,
+                       json={"login": "hacker", "name": "x", "role": "admin"}).status_code == 403
+    assert client.post("/api/editor/staff", headers=H, json={"login": "sidorova", "name": "дубль"}).status_code == 400
+    assert client.post("/api/editor/staff", headers=H, json={"login": "ok.login", "name": "x", "role": "root"}).status_code == 400
+    listing = client.get("/api/editor/staff", headers=H).json()["items"]
+    assert all("token" not in k for item in listing for k in item)
+    assert client.delete("/api/editor/staff/sidorova", headers=H).json()["status"] == "deactivated"
+    assert client.get("/api/editor/me", headers=editor).status_code == 403
+
+
+def test_migrations_upgrade_legacy_database_and_match_models(tmp_path):
+    """База, созданная до миграций (без alembic_version), доводится до актуальной схемы без потери данных."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    from sqlalchemy import create_engine, inspect, text
+
+    from app import db
+
+    url = f"sqlite:///{tmp_path / 'legacy.db'}"
+    legacy = create_engine(url)
+    db.metadata.create_all(legacy, tables=[t for t in db.metadata.sorted_tables if t.name != "staff"])
+    with legacy.begin() as conn:
+        conn.execute(text("INSERT INTO event_counters (day, event, card_id, count) VALUES ('2026-12-01', 'x', '', 7)"))
+    legacy.dispose()
+
+    engine = db.make_engine(url)
+    with engine.connect() as conn:
+        assert "staff" in inspect(conn).get_table_names()
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT count FROM event_counters")).scalar() == 7
+        # модели и миграции не расходятся
+        assert compare_metadata(MigrationContext.configure(conn), db.metadata) == []
+    db.make_engine(url)  # повторный старт ничего не ломает

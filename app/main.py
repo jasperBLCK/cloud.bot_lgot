@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.accounts import Principal, StaffDirectory
 from app.analytics import AnonymizedAnalytics
 from app.config import Settings, load_settings
 from app.db import make_engine
@@ -28,15 +29,25 @@ from app.models import (
     SurveyInput,
 )
 from app.security import SECURITY_HEADERS, SlidingWindowLimiter, setup_logging, token_matches
-from app.storage import MeasureStore, VersionConflict
+from app.storage import MeasureStore, NotAllowed, VersionConflict
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 REVIEW_SOON_DAYS = 30
 
 
 class AckInput(BaseModel):
-    editor: str = "Редактор фонда"
     expected_version: Optional[int] = None
+
+
+class ApproveInput(BaseModel):
+    expected_version: Optional[int] = None
+    publish: bool = False
+
+
+class StaffInput(BaseModel):
+    login: str
+    name: str
+    role: str = "editor"
 
 
 def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetcher] = None) -> FastAPI:
@@ -45,6 +56,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     engine = make_engine(settings.database_url)
     store = MeasureStore(engine)
     analytics = AnonymizedAnalytics(engine)
+    staff = StaffDirectory(engine)
     legal = LegalWatch(engine, store, legal_fetcher or http_fetcher(settings.legal_fetch_timeout))
     limiter = SlidingWindowLimiter(settings.rate_limit_per_minute)
     auth_limiter = SlidingWindowLimiter(settings.auth_failures_per_minute)
@@ -100,21 +112,34 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         request: Request,
         x_editor_token: Optional[str] = Header(default=None),
         x_editor_pin: Optional[str] = Header(default=None),
-    ) -> str:
-        key = client_key(request)
-        if settings.editor_token_sha256 is None:
-            raise HTTPException(status_code=503, detail="Кабинет редактора отключён: не задан EDITOR_TOKEN_SHA256.")
-        if not token_matches(x_editor_token or x_editor_pin, settings.editor_token_sha256):
-            if not auth_limiter.allow(key):
-                raise HTTPException(status_code=429, detail="Слишком много неудачных попыток входа. Подождите минуту.")
-            raise HTTPException(status_code=403, detail="Доступ только для сотрудников фонда: неверный ключ редактора.")
-        return "editor"
+    ) -> Principal:
+        token = x_editor_token or x_editor_pin
+        # Ключ из окружения — первая учётная запись администратора (чтобы завести остальных).
+        if token_matches(token, settings.editor_token_sha256):
+            return Principal("admin", "Администратор", "admin")
+        principal = staff.find_by_token(token)
+        if principal:
+            return principal
+        if not auth_limiter.allow(client_key(request)):
+            raise HTTPException(status_code=429, detail="Слишком много неудачных попыток входа. Подождите минуту.")
+        raise HTTPException(status_code=403, detail="Доступ только для сотрудников фонда: неверный ключ.")
+
+    def require_role(role: str):
+        def dep(principal: Principal = Depends(require_editor)) -> Principal:
+            if not principal.at_least(role):
+                raise HTTPException(status_code=403, detail="Недостаточно прав для этого действия.")
+            return principal
+        return dep
+
+    require_reviewer, require_admin = require_role("reviewer"), require_role("admin")
 
     def editor_errors(fn):
         try:
             return fn()
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc).strip("'\"")) from exc
+        except NotAllowed as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except VersionConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
@@ -189,7 +214,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     # --- кабинет редактора ---
 
     @app.get("/api/editor/measures")
-    def editor_list_measures(_: str = Depends(require_editor)) -> dict:
+    def editor_list_measures(_: Principal = Depends(require_editor)) -> dict:
         today = date.today()
         items = []
         for m in store.list_all():
@@ -199,25 +224,34 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         return {"today": today.isoformat(), "items": items}
 
     @app.post("/api/editor/measures", response_model=Measure)
-    def editor_create_measure(measure: Measure, _: str = Depends(require_editor)) -> Measure:
-        return editor_errors(lambda: store.create(measure))
+    def editor_create_measure(measure: Measure, who: Principal = Depends(require_editor)) -> Measure:
+        return editor_errors(lambda: store.create(measure, actor=who.login, role=who.role))
 
     @app.patch("/api/editor/measures/{measure_id}", response_model=Measure)
-    def editor_update_measure(measure_id: str, patch: MeasureUpdate, _: str = Depends(require_editor)) -> Measure:
-        return editor_errors(lambda: store.update(measure_id, patch))
+    def editor_update_measure(measure_id: str, patch: MeasureUpdate,
+                              who: Principal = Depends(require_editor)) -> Measure:
+        return editor_errors(lambda: store.update(measure_id, patch, actor=who.login, role=who.role))
+
+    @app.post("/api/editor/measures/{measure_id}/approve", response_model=Measure)
+    def editor_approve_measure(measure_id: str, body: ApproveInput,
+                               who: Principal = Depends(require_reviewer)) -> Measure:
+        """Юрист подтверждает карточку по первоисточнику; без этого редактор не может её опубликовать."""
+        return editor_errors(lambda: store.approve(measure_id, who.name, body.expected_version, body.publish,
+                                                   actor=who.login))
 
     @app.get("/api/editor/measures/{measure_id}/history")
-    def editor_measure_history(measure_id: str, _: str = Depends(require_editor)) -> dict:
+    def editor_measure_history(measure_id: str, _: Principal = Depends(require_editor)) -> dict:
         if not store.get(measure_id):
             raise HTTPException(status_code=404, detail="Карточка не найдена.")
         return {"measure_id": measure_id, "history": store.get_history(measure_id)}
 
     @app.post("/api/editor/measures/{measure_id}/rollback/{version}", response_model=Measure)
-    def editor_rollback_measure(measure_id: str, version: int, _: str = Depends(require_editor)) -> Measure:
-        return editor_errors(lambda: store.rollback(measure_id, version))
+    def editor_rollback_measure(measure_id: str, version: int,
+                                who: Principal = Depends(require_reviewer)) -> Measure:
+        return editor_errors(lambda: store.rollback(measure_id, version, editor=who.name, actor=who.login))
 
     @app.get("/api/editor/review-queue")
-    def editor_review_queue(_: str = Depends(require_editor)) -> dict:
+    def editor_review_queue(_: Principal = Depends(require_editor)) -> dict:
         """Всё, что требует внимания редактора, одним списком и по убыванию срочности."""
         today = date.today()
         reports = analytics.open_reports()
@@ -239,6 +273,8 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
                 days = (date.fromisoformat(m.next_review_at) - today).days
                 if days <= REVIEW_SOON_DAYS:
                     reasons.append({"code": "review_soon", "urgency": 3, "text": f"До плановой проверки {days} дн."})
+            if m.status == "draft" and m.verification == "needs_expert":
+                reasons.append({"code": "awaiting_approval", "urgency": 4, "text": "Черновик ждёт подтверждения проверяющим перед публикацией."})
             if m.status == "published" and m.verification == "needs_expert":
                 reasons.append({"code": "needs_expert", "urgency": 4, "text": "Карточка не подтверждена экспертом по первоисточнику."})
             if reasons:
@@ -250,28 +286,52 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         return {"items": items, "open_reports": reports, "legal_sync": legal_freshness()}
 
     @app.post("/api/editor/reports/{report_id}/resolve")
-    def editor_resolve_report(report_id: int, _: str = Depends(require_editor)) -> dict:
+    def editor_resolve_report(report_id: int, _: Principal = Depends(require_editor)) -> dict:
         if not analytics.resolve_report(report_id):
             raise HTTPException(status_code=404, detail="Сообщение не найдено.")
         return {"status": "resolved"}
 
+    # --- сотрудники ---
+
+    @app.get("/api/editor/me")
+    def editor_me(who: Principal = Depends(require_editor)) -> dict:
+        return {"login": who.login, "name": who.name, "role": who.role}
+
+    @app.get("/api/editor/staff")
+    def staff_list(_: Principal = Depends(require_admin)) -> dict:
+        return {"items": staff.list()}
+
+    @app.post("/api/editor/staff", status_code=201)
+    def staff_create(body: StaffInput, who: Principal = Depends(require_admin)) -> dict:
+        token = editor_errors(lambda: staff.create(body.login, body.name, body.role))
+        store.record_audit(who.login, "staff_create", {"login": body.login, "role": body.role})
+        return {"login": body.login, "role": body.role, "token": token,
+                "note": "Сохраните ключ сейчас: повторно он не показывается."}
+
+    @app.delete("/api/editor/staff/{login}")
+    def staff_deactivate(login: str, who: Principal = Depends(require_admin)) -> dict:
+        if not staff.deactivate(login):
+            raise HTTPException(status_code=404, detail="Активная учётная запись не найдена.")
+        store.record_audit(who.login, "staff_deactivate", {"login": login})
+        return {"status": "deactivated"}
+
     @app.get("/api/editor/audit")
-    def editor_audit(limit: int = 100, _: str = Depends(require_editor)) -> dict:
+    def editor_audit(limit: int = 100, _: Principal = Depends(require_editor)) -> dict:
         return {"items": store.audit_log(min(max(limit, 1), 500))}
 
     # --- сверка с законодательной базой ---
 
     @app.get("/api/editor/legal/acts")
-    def legal_acts(_: str = Depends(require_editor)) -> dict:
+    def legal_acts(_: Principal = Depends(require_editor)) -> dict:
         return {"acts": [{"id": a.id, "title": a.title, "url": a.url} for a in ACTS.values()],
                 "freshness": legal_freshness(), "runs": legal.last_runs()}
 
     @app.post("/api/editor/legal/sync")
-    def legal_sync(_: str = Depends(require_editor)) -> dict:
+    def legal_sync(_: Principal = Depends(require_editor)) -> dict:
         return legal.sync()
 
     @app.get("/api/editor/measures/{measure_id}/legal-diff")
-    def legal_diff(measure_id: str, _: str = Depends(require_editor)) -> dict:
+    def legal_diff(measure_id: str, _: Principal = Depends(require_editor)) -> dict:
         card = store.get(measure_id)
         if not card:
             raise HTTPException(status_code=404, detail="Карточка не найдена.")
@@ -279,13 +339,13 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
                 "refs": legal.card_diff(card)}
 
     @app.post("/api/editor/measures/{measure_id}/legal-ack", response_model=Measure)
-    def legal_ack(measure_id: str, body: AckInput, _: str = Depends(require_editor)) -> Measure:
-        return editor_errors(lambda: legal.acknowledge(measure_id, body.editor, body.expected_version))
+    def legal_ack(measure_id: str, body: AckInput, who: Principal = Depends(require_reviewer)) -> Measure:
+        return editor_errors(lambda: legal.acknowledge(measure_id, who.name, body.expected_version, actor=who.login))
 
     if settings.is_demo:
         @app.post("/api/editor/reset")
-        def editor_reset_demo(_: str = Depends(require_editor)) -> dict:
-            return {"status": "reset", "count": len(store.reset_to_seed())}
+        def editor_reset_demo(who: Principal = Depends(require_admin)) -> dict:
+            return {"status": "reset", "count": len(store.reset_to_seed(actor=who.login))}
 
         @app.get("/api/tests/run")
         def run_synthetic_tests() -> dict:

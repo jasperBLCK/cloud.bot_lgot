@@ -708,6 +708,8 @@ async function loadReviewQueue() {
   const res = await editorFetch("/api/editor/review-queue");
   if (!res.ok) return;
   const data = await res.json();
+  const me = await (await editorFetch("/api/editor/me")).json();
+  const roleName = { editor: "редактор", reviewer: "проверяющий (юрист)", admin: "администратор" }[me.role];
   const sync = data.legal_sync;
   const syncText = {
     fresh: `последняя сверка: ${sync.last_success_at ? sync.last_success_at.slice(0, 16).replace("T", " ") : ""} UTC`,
@@ -715,7 +717,7 @@ async function loadReviewQueue() {
     never_synced: "сверка ещё не запускалась",
     not_required: "нет карточек с привязкой к законам",
   }[sync.status];
-  document.getElementById("legal-sync-status").textContent = syncText;
+  document.getElementById("legal-sync-status").textContent = `Вы вошли как ${me.name} — ${roleName}. ${syncText}`;
   const el = document.getElementById("review-queue");
   if (!data.items.length) {
     el.textContent = "Очередь пуста: все карточки актуальны.";
@@ -728,6 +730,7 @@ async function loadReviewQueue() {
         <strong>${escapeHtml(i.title)}</strong>${i.hidden_from_users ? ' <span class="badge badge-danger">скрыта от пользователей</span>' : ""}
         ${i.reasons.map((r) => `<div>— ${escapeHtml(r.text)}</div>`).join("")}
         ${i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm" data-legal-diff="${escapeHtml(i.id)}">Что изменилось</button> <button class="btn btn-sm btn-primary" data-legal-ack="${escapeHtml(i.id)}" data-version="${i.version}">Проверено, карточка верна</button><div data-diff-for="${escapeHtml(i.id)}"></div>` : ""}
+        ${i.reasons.some((r) => r.code === "awaiting_approval" || r.code === "needs_expert") && !i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm btn-primary" data-approve="${escapeHtml(i.id)}" data-version="${i.version}" data-publish="${i.reasons.some((r) => r.code === "awaiting_approval")}">Подтвердить по первоисточнику${i.reasons.some((r) => r.code === "awaiting_approval") ? " и опубликовать" : ""}</button>` : ""}
       </div></div>`
     )
     .join("");
@@ -743,17 +746,28 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
     document.querySelector(`[data-diff-for="${id}"]`).innerHTML = data.refs
       .filter((r) => r.changed)
       .map(
-        (r) => `<div style="margin-top:6px"><a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.act_title)}, статья ${escapeHtml(r.article)}</a>
+        (r) => `<div style="margin-top:6px"><a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.act_title)}${r.article === "*" ? " — новые законы об изменениях" : ", статья " + escapeHtml(r.article)}</a>
           (было: ${escapeHtml(r.checked_edition || "—")}, стало: ${escapeHtml(r.current_edition || "—")})
           <pre style="white-space:pre-wrap;font-size:12px">${r.diff.map(escapeHtml).join("\n") || "Откройте закон по ссылке и сравните текст статьи."}</pre></div>`
       )
       .join("");
   }
+  const approveBtn = e.target.closest("[data-approve]");
+  if (approveBtn) {
+    const res = await editorFetch(`/api/editor/measures/${approveBtn.dataset.approve}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_version: Number(approveBtn.dataset.version), publish: approveBtn.dataset.publish === "true" }),
+    });
+    if (!res.ok) alert((await res.json()).detail);
+    await loadEditorMeasures();
+    await loadReviewQueue();
+  }
   if (ackBtn) {
     const res = await editorFetch(`/api/editor/measures/${ackBtn.dataset.legalAck}/legal-ack`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ editor: "Редактор фонда", expected_version: Number(ackBtn.dataset.version) }),
+      body: JSON.stringify({ expected_version: Number(ackBtn.dataset.version) }),
     });
     if (!res.ok) alert((await res.json()).detail);
     await loadEditorMeasures();

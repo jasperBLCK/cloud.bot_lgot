@@ -11,6 +11,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import html
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,10 +30,20 @@ IPS_URL = "http://ips.pravo.gov.ru/api/ips/legislation/document?baseid=None&hash
 class LegalAct:
     id: str
     title: str
-    ips_hash: str
+    ips_hash: str = ""
+    # Региональные акты: сводного текста на портале нет, поэтому следим за официальной
+    # публикацией законов, вносящих в них изменения (publication.pravo.gov.ru).
+    pub_block: str = ""
+    pub_name: str = ""
+
+    @property
+    def tracks_amendments(self) -> bool:
+        return bool(self.pub_block)
 
     @property
     def url(self) -> str:
+        if self.tracks_amendments:
+            return f"http://publication.pravo.gov.ru/documents/block/{self.pub_block}"
         return IPS_URL.format(hash=self.ips_hash)
 
 
@@ -54,6 +65,15 @@ ACTS: dict[str, LegalAct] = {
             "324-FZ",
             "Федеральный закон от 21.11.2011 № 324-ФЗ «О бесплатной юридической помощи в Российской Федерации»",
             "b8413138fe06a0395cf7799b1521c3e122b48c39a023abc0cebfc1cbeb842926",
+        ),
+        LegalAct(
+            "SMOL-89-Z",
+            "Закон Смоленской области от 29.09.2005 № 89-з «Об обеспечении дополнительных гарантий по социальной "
+            "поддержке и установлении дополнительных видов социальной поддержки детей-сирот и детей, оставшихся "
+            "без попечения родителей, на территории Смоленской области»",
+            pub_block="region67",
+            pub_name="Об обеспечении дополнительных гарантий по социальной поддержке и установлении "
+                     "дополнительных видов социальной поддержки детей-сирот",
         ),
     ]
 }
@@ -101,6 +121,37 @@ def parse_act_html(raw: str) -> ParsedAct:
     return ParsedAct(title=title, edition=edition, articles=articles)
 
 
+WHOLE_ACT = "*"  # привязка ко всему акту (для актов, по которым отслеживаются изменяющие законы)
+
+
+def parse_amendments(raw: str) -> ParsedAct:
+    """Список опубликованных законов о внесении изменений → «текст» для сравнения отпечатков."""
+    items = json.loads(raw)
+    laws = sorted(
+        (
+            (i["publishDateShort"][:10], str(i["number"]), re.sub(r"\s+", " ", i["name"]).strip(), i["eoNumber"])
+            for i in items
+            if str(i.get("number", "")).lower().endswith("-з")
+            and i.get("name", "").lower().startswith("о внесении изменени")
+        )
+    )
+    if not laws:
+        raise ValueError("В официальной публикации не найдено ни одного изменяющего закона.")
+    lines = [
+        f"{day}: закон № {number}, номер публикации {eo} ({name.replace(';', ',').replace('.', '')});"
+        for day, number, name, eo in laws
+    ]
+    return ParsedAct(title="", edition=laws[-1][0], articles={WHOLE_ACT: "\n".join(lines)})
+
+
+def parse_act(act: LegalAct, raw: str) -> ParsedAct:
+    return parse_amendments(raw) if act.tracks_amendments else parse_act_html(raw)
+
+
+def ref_label(act_id: str, article: str) -> str:
+    return f"Закон {act_id}" if article == WHOLE_ACT else f"Статья {article} закона {act_id}"
+
+
 def normalize_article(text: str) -> str:
     """Убираем служебные пометки о редакциях: отпечаток должен зависеть только от нормы."""
     text = _ANNOTATION.sub("", text)
@@ -127,6 +178,20 @@ Fetcher = Callable[[LegalAct], str]
 
 def http_fetcher(timeout: float = 30.0) -> Fetcher:
     def _fetch(act: LegalAct) -> str:
+        if act.tracks_amendments:
+            items, page = [], 1
+            while True:
+                resp = httpx.get(
+                    "http://publication.pravo.gov.ru/api/Documents",
+                    params={"PageSize": 100, "Index": page, "Block": act.pub_block, "Name": act.pub_name},
+                    timeout=timeout, headers={"User-Agent": "lgoty-navigator/1.0"},
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                items.extend(data["items"])
+                if page >= data.get("pagesTotalCount", 1) or page >= 10:
+                    return json.dumps(items, ensure_ascii=False)
+                page += 1
         resp = httpx.get(act.url, timeout=timeout, follow_redirects=True, headers={"User-Agent": "lgoty-navigator/1.0"})
         resp.raise_for_status()
         return resp.text
@@ -178,7 +243,7 @@ class LegalWatch:
                 errors[act_id] = "Закон не зарегистрирован в справочнике ACTS."
                 continue
             try:
-                result = parse_act_html(self._fetcher(act))
+                result = parse_act(act, self._fetcher(act))
                 if not result.articles:
                     raise ValueError("В ответе портала не найдено ни одной статьи.")
                 parsed[act_id] = result
@@ -199,7 +264,7 @@ class LegalWatch:
                 text = act.articles.get(ref.article)
                 if text is None:
                     state = "missing"
-                    notes.append(f"Статья {ref.article} закона {ref.act_id} не найдена в действующей редакции.")
+                    notes.append(f"{ref_label(ref.act_id, ref.article)}: не найдено в действующей редакции.")
                     new_refs.append(ref)
                     continue
                 fp = self._save_snapshot(ref.act_id, ref.article, act.edition, text)
@@ -214,12 +279,12 @@ class LegalWatch:
                         continue
                     state = "changed" if state == "ok" else state
                     notes.append(
-                        f"Статья {ref.article} закона {ref.act_id}: редакция от {act.edition} новее даты проверки карточки."
+                        f"{ref_label(ref.act_id, ref.article)}: изменения от {act.edition} новее даты проверки карточки."
                     )
                 elif ref.checked_fingerprint != fp:
                     state = "changed" if state == "ok" else state
                     notes.append(
-                        f"Статья {ref.article} закона {ref.act_id} изменилась "
+                        f"{ref_label(ref.act_id, ref.article)}: текст изменился "
                         f"(проверяли редакцию {ref.checked_edition or '—'}, действует {act.edition or '—'})."
                     )
                 elif ref.checked_edition != act.edition:
@@ -296,7 +361,8 @@ class LegalWatch:
             out.append(item)
         return out
 
-    def acknowledge(self, card_id: str, editor: str, expected_version: Optional[int] = None):
+    def acknowledge(self, card_id: str, editor: str, expected_version: Optional[int] = None,
+                    actor: str = "editor"):
         """Редактор подтвердил, что карточка соответствует действующей редакции."""
         card = self._store.get(card_id)
         if not card:
@@ -313,4 +379,4 @@ class LegalWatch:
                     update={"checked_fingerprint": current["fingerprint"], "checked_edition": current["edition"]}
                 )
             )
-        return self._store.confirm_legal(card_id, new_refs, editor, expected_version)
+        return self._store.confirm_legal(card_id, new_refs, editor, expected_version, actor)

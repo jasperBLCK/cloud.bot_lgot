@@ -52,6 +52,17 @@ audit_log = Table(
     Column("details", JSON),
 )
 
+staff = Table(
+    "staff",
+    metadata,
+    Column("login", String(40), primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("role", String(20), nullable=False),
+    Column("token_sha256", String(64), nullable=False, unique=True),
+    Column("active", Boolean, nullable=False, default=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
 event_counters = Table(
     "event_counters",
     metadata,
@@ -103,5 +114,36 @@ def make_engine(database_url: str) -> Engine:
         engine = create_engine(database_url, **kwargs)
     else:
         engine = create_engine(database_url, pool_pre_ping=True, pool_size=5, max_overflow=5)
-    metadata.create_all(engine)
+    upgrade(engine)
     return engine
+
+
+BASELINE_REVISION = "0001"
+_MIGRATIONS_LOCK = 67_089  # произвольный ключ advisory-блокировки PostgreSQL
+
+
+def upgrade(engine: Engine) -> None:
+    """Доводит схему до последней миграции. Безопасно при одновременном старте нескольких реплик."""
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect, text
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parent / "migrations"))
+    with engine.connect() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _MIGRATIONS_LOCK})
+        try:
+            cfg.attributes["connection"] = conn
+            tables = set(inspect(conn).get_table_names())
+            # База, созданная до появления миграций: схема уже соответствует первой ревизии.
+            if "measures" in tables and "alembic_version" not in tables:
+                command.stamp(cfg, BASELINE_REVISION)
+            command.upgrade(cfg, "head")
+            conn.commit()
+        finally:
+            if conn.dialect.name == "postgresql":
+                conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _MIGRATIONS_LOCK})
+                conn.commit()

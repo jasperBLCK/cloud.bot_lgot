@@ -310,11 +310,19 @@ class FakePortal:
             "565-FZ": ("01.03.2026", {"47": "Пособие назначается на срок шесть месяцев."}),
             "324-FZ": ("04.08.2026", {"20": "Категории граждан."}),
         }
+        self.amendments = [("2026-03-27", "25-з", "6700202603270018")]
         self.down: set[str] = set()
 
     def __call__(self, act) -> str:
         if act.id in self.down:
             raise ConnectionError("портал недоступен")
+        if act.tracks_amendments:
+            return json.dumps([
+                {"publishDateShort": f"{day}T00:00:00", "number": number, "eoNumber": eo,
+                 "name": "О внесении изменений в областной закон «Об обеспечении дополнительных гарантий»"}
+                for day, number, eo in self.amendments
+            ] + [{"publishDateShort": "2024-06-14T00:00:00", "number": "410", "eoNumber": "6700202406140019",
+                  "name": "О мерах по реализации отдельных положений областного закона"}])
         edition, articles = self.docs[act.id]
         return _fake_act(edition, articles)
 
@@ -476,6 +484,27 @@ def _scenario_24_parser_handles_real_markup() -> tuple[bool, str]:
     return ok, "Парсер портала: дата редакции, статьи с индексом (8.1), служебные пометки не влияют на отпечаток."
 
 
+_SMOL_STUDENT = dict(region="Смоленская область", registration_region="Смоленская область", age=19,
+                     status="orphan", study_status="full_time_budget")
+
+
+def _scenario_25_regional_amendment_hides_card() -> tuple[bool, str]:
+    store, portal, watch = _legal_env()
+    before = _ids(evaluate_measures(store.list_all(), SurveyInput(**_SMOL_STUDENT), today=FIXED_TODAY))
+    portal.amendments.append(("2026-11-26", "101-з", "6700202611260007"))
+    summary = watch.sync()
+    after = _ids(evaluate_measures(store.list_all(), SurveyInput(**_SMOL_STUDENT), today=FIXED_TODAY))
+    diff = watch.card_diff(store.get("smol-transport-benefit"))
+    ok = (
+        "smol-transport-benefit" in before
+        and "smol-transport-benefit" not in after
+        and [h["id"] for h in summary["held"]] == ["smol-transport-benefit"]
+        and any("101-з" in line for d in diff for line in d["diff"])
+        and not any("410" in line for d in diff for line in d["diff"])
+    )
+    return ok, "Опубликован закон об изменении регионального акта → региональная карточка снята с показа."
+
+
 SCENARIOS: list[tuple[str, str, Callable[[], tuple[bool, str]]]] = [
     ("S01", "Выпускник 19 лет, Смоленская обл., очное обучение", _scenario_1_smolensk_student),
     ("S02", "Неподдерживаемый регион (Новосибирская обл.)", _scenario_2_unsupported_region),
@@ -501,6 +530,7 @@ SCENARIOS: list[tuple[str, str, Callable[[], tuple[bool, str]]]] = [
     ("S22", "Старше 23 лет на очной учёбе → «нужно уточнить»", _scenario_22_age_over_limit_retained_right),
     ("S23", "Причины отсечения мер и план действий", _scenario_23_excluded_reasons_and_plan),
     ("S24", "Разбор разметки официального портала", _scenario_24_parser_handles_real_markup),
+    ("S25", "Изменение регионального закона (официальная публикация)", _scenario_25_regional_amendment_hides_card),
 ]
 
 
