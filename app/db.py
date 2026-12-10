@@ -61,6 +61,7 @@ staff = Table(
     Column("token_sha256", String(64), nullable=False, unique=True),
     Column("active", Boolean, nullable=False, default=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True)),
 )
 
 event_counters = Table(

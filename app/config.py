@@ -22,6 +22,7 @@ class Settings:
     database_url: str
     editor_token_sha256: Optional[str]
     rate_limit_per_minute: int
+    staff_token_ttl_days: int
     auth_failures_per_minute: int
     legal_fetch_timeout: float
     legal_max_staleness_days: int
@@ -48,6 +49,7 @@ def load_settings() -> Settings:
         database_url=os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'navigator.db'}"),
         editor_token_sha256=token_hash.lower() if token_hash else None,
         rate_limit_per_minute=int(os.getenv("RATE_LIMIT_PER_MINUTE", "240")),
+        staff_token_ttl_days=int(os.getenv("STAFF_TOKEN_TTL_DAYS", "90")),
         auth_failures_per_minute=int(os.getenv("AUTH_FAILURES_PER_MINUTE", "10")),
         legal_fetch_timeout=float(os.getenv("LEGAL_FETCH_TIMEOUT", "30")),
         legal_max_staleness_days=int(os.getenv("LEGAL_MAX_STALENESS_DAYS", "7")),

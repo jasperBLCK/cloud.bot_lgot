@@ -719,11 +719,18 @@ async function loadReviewQueue() {
   }[sync.status];
   document.getElementById("legal-sync-status").textContent = `Вы вошли как ${me.name} — ${roleName}. ${syncText}`;
   const el = document.getElementById("review-queue");
+  const reportsHtml = data.open_reports.length
+    ? `<div style="margin-top:10px"><strong>Сообщения пользователей о неточностях</strong>${data.open_reports
+        .map(
+          (r) => `<div class="test-row"><div>${escapeHtml(r.card_id)} — ${escapeHtml(r.reason)}${r.comment ? `: ${escapeHtml(r.comment)}` : ""} <button class="btn btn-sm" data-resolve-report="${r.id}">Разобрано</button></div></div>`
+        )
+        .join("")}</div>`
+    : "";
   if (!data.items.length) {
-    el.textContent = "Очередь пуста: все карточки актуальны.";
+    el.innerHTML = "Очередь пуста: все карточки актуальны." + reportsHtml;
     return;
   }
-  el.innerHTML = data.items
+  el.innerHTML = reportsHtml + data.items
     .map(
       (i) => `
       <div class="test-row"><div>
@@ -751,6 +758,12 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
           <pre style="white-space:pre-wrap;font-size:12px">${r.diff.map(escapeHtml).join("\n") || "Откройте закон по ссылке и сравните текст статьи."}</pre></div>`
       )
       .join("");
+  }
+  const resolveBtn = e.target.closest("[data-resolve-report]");
+  if (resolveBtn) {
+    const res = await editorFetch(`/api/editor/reports/${resolveBtn.dataset.resolveReport}/resolve`, { method: "POST" });
+    if (!res.ok) alert((await res.json()).detail);
+    await loadReviewQueue();
   }
   const approveBtn = e.target.closest("[data-approve]");
   if (approveBtn) {

@@ -56,7 +56,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     engine = make_engine(settings.database_url)
     store = MeasureStore(engine)
     analytics = AnonymizedAnalytics(engine)
-    staff = StaffDirectory(engine)
+    staff = StaffDirectory(engine, settings.staff_token_ttl_days)
     legal = LegalWatch(engine, store, legal_fetcher or http_fetcher(settings.legal_fetch_timeout))
     limiter = SlidingWindowLimiter(settings.rate_limit_per_minute)
     auth_limiter = SlidingWindowLimiter(settings.auth_failures_per_minute)
@@ -82,6 +82,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     app = FastAPI(title="Навигатор мер поддержки — Фонд «Дети наши»", version="0.2.0", lifespan=lifespan)
     app.state.store, app.state.legal, app.state.analytics, app.state.settings = store, legal, analytics, settings
+    app.state.engine = engine
 
     def client_key(request: Request) -> str:
         return request.client.host if request.client else "unknown"
@@ -286,9 +287,10 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         return {"items": items, "open_reports": reports, "legal_sync": legal_freshness()}
 
     @app.post("/api/editor/reports/{report_id}/resolve")
-    def editor_resolve_report(report_id: int, _: Principal = Depends(require_editor)) -> dict:
+    def editor_resolve_report(report_id: int, who: Principal = Depends(require_editor)) -> dict:
         if not analytics.resolve_report(report_id):
             raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+        store.record_audit(who.login, "report_resolve", {"report_id": report_id})
         return {"status": "resolved"}
 
     # --- сотрудники ---
@@ -307,6 +309,14 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         store.record_audit(who.login, "staff_create", {"login": body.login, "role": body.role})
         return {"login": body.login, "role": body.role, "token": token,
                 "note": "Сохраните ключ сейчас: повторно он не показывается."}
+
+    @app.post("/api/editor/staff/{login}/rotate")
+    def staff_rotate(login: str, who: Principal = Depends(require_admin)) -> dict:
+        token = staff.rotate(login)
+        if not token:
+            raise HTTPException(status_code=404, detail="Активная учётная запись не найдена.")
+        store.record_audit(who.login, "staff_rotate", {"login": login})
+        return {"login": login, "token": token, "note": "Сохраните ключ сейчас: повторно он не показывается."}
 
     @app.delete("/api/editor/staff/{login}")
     def staff_deactivate(login: str, who: Principal = Depends(require_admin)) -> dict:

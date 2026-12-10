@@ -244,8 +244,43 @@ def test_migrations_upgrade_legacy_database_and_match_models(tmp_path):
     engine = db.make_engine(url)
     with engine.connect() as conn:
         assert "staff" in inspect(conn).get_table_names()
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
         assert conn.execute(text("SELECT count FROM event_counters")).scalar() == 7
         # модели и миграции не расходятся
         assert compare_metadata(MigrationContext.configure(conn), db.metadata) == []
     db.make_engine(url)  # повторный старт ничего не ломает
+
+
+def test_staff_token_rotation_and_expiry(api):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import update
+
+    from app import db
+
+    client, _ = api
+    old = _new_staff(client, "kuznetsov", "reviewer")
+    r = client.post("/api/editor/staff/kuznetsov/rotate", headers=H)
+    assert r.status_code == 200
+    new = {"X-Editor-Token": r.json()["token"]}
+    assert client.get("/api/editor/me", headers=old).status_code == 403
+    assert client.get("/api/editor/me", headers=new).json()["login"] == "kuznetsov"
+    assert client.post("/api/editor/staff/kuznetsov/rotate", headers=new).status_code == 403
+    assert client.post("/api/editor/staff/nobody/rotate", headers=H).status_code == 404
+
+    with client.app.state.engine.begin() as conn:
+        conn.execute(update(db.staff).where(db.staff.c.login == "kuznetsov")
+                     .values(expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)))
+    assert client.get("/api/editor/me", headers=new).status_code == 403
+    listed = next(s for s in client.get("/api/editor/staff", headers=H).json()["items"] if s["login"] == "kuznetsov")
+    assert listed["expired"] is True
+
+
+def test_report_resolution_is_audited(api):
+    client, _ = api
+    assert client.post("/api/feedback/error", json={"card_id": "fed-free-legal-aid", "reason": "outdated_info",
+                                                    "comment": "сумма другая"}).status_code in (200, 201)
+    report = client.get("/api/editor/review-queue", headers=H).json()["open_reports"][0]
+    assert client.post(f"/api/editor/reports/{report['id']}/resolve", headers=H).json()["status"] == "resolved"
+    assert client.get("/api/editor/review-queue", headers=H).json()["open_reports"] == []
+    assert any(a["action"] == "report_resolve" for a in client.get("/api/editor/audit", headers=H).json()["items"])
