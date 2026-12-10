@@ -1,0 +1,9 @@
+services:
+  navigator:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - EDITOR_DEMO_PIN=detinashi2026
+      - APP_ENV=demo
+    restart: unless-stopped

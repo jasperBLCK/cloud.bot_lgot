@@ -1,0 +1,10 @@
+{
+  "name": "Навигатор мер поддержки — Дети наши",
+  "short_name": "Льготы рядом",
+  "description": "Понятный цифровой помощник по льготам и выплатам для выпускников 18–23 лет",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#0d5bd7",
+  "lang": "ru"
+}
