@@ -1,82 +1,143 @@
 from __future__ import annotations
 
 import json
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from app.models import Measure, MeasureUpdate
+from sqlalchemy import delete, desc, func, insert, select, update
+from sqlalchemy.engine import Connection, Engine
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+from app import db
+from app.config import DATA_DIR
+from app.models import LegalRef, Measure, MeasureUpdate
+
 SEED_FILE = DATA_DIR / "measures.json"
-RUNTIME_FILE = DATA_DIR / "runtime_state.json"
+
+# Правка этих полей меняет смысл карточки — привязку к редакции закона нужно подтвердить заново.
+_SERVICE_FIELDS = {"expected_version"}
+
+
+class VersionConflict(Exception):
+    """Карточку успел изменить другой редактор."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class MeasureStore:
-    def __init__(self, seed_path: Path = SEED_FILE, runtime_path: Path = RUNTIME_FILE):
+    """Хранилище карточек в SQL (SQLite локально, PostgreSQL в облаке).
+
+    Состояния в памяти процесса нет: несколько реплик приложения работают с одной базой.
+    Каждое изменение — одна транзакция: новая версия + ревизия + запись в журнале.
+    """
+
+    def __init__(self, engine: Engine, seed_path: Path = SEED_FILE):
+        self._engine = engine
         self._seed_path = seed_path
-        self._runtime_path = runtime_path
-        self._lock = threading.RLock()
-        self._measures: dict[str, Measure] = {}
-        self._history: dict[str, list[dict[str, Any]]] = {}
-        self._load()
+        with self._engine.begin() as conn:
+            if conn.execute(select(func.count()).select_from(db.measures)).scalar_one() == 0:
+                self._load_seed(conn)
 
-    def _load(self) -> None:
-        with self._lock:
-            if self._runtime_path.exists():
-                raw = json.loads(self._runtime_path.read_text(encoding="utf-8"))
-                self._measures = {m["id"]: Measure(**m) for m in raw.get("measures", [])}
-                self._history = raw.get("history", {})
-            else:
-                self._load_seed()
+    # --- служебное ---
 
-    def _load_seed(self) -> None:
-        raw_list = json.loads(self._seed_path.read_text(encoding="utf-8"))
-        self._measures = {item["id"]: Measure(**item) for item in raw_list}
-        self._history = {
-            m_id: [
-                {
-                    "version": m.version,
-                    "saved_at": datetime.now(timezone.utc).isoformat(),
-                    "editor": m.editor,
-                    "note": "Начальная версия",
-                    "snapshot": m.model_dump(),
-                }
-            ]
-            for m_id, m in self._measures.items()
-        }
+    def _load_seed(self, conn: Connection) -> None:
+        for item in json.loads(self._seed_path.read_text(encoding="utf-8")):
+            m = Measure(**item)
+            self._insert(conn, m, "Начальная версия")
 
-    def _persist(self) -> None:
-        self._runtime_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "measures": [m.model_dump() for m in self._measures.values()],
-            "history": self._history,
-        }
-        self._runtime_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
+    def _insert(self, conn: Connection, m: Measure, note: str) -> None:
+        conn.execute(
+            insert(db.measures).values(
+                id=m.id, status=m.status, version=m.version, payload=m.model_dump(), updated_at=_now()
+            )
+        )
+        self._add_revision(conn, m, note)
+
+    @staticmethod
+    def _add_revision(conn: Connection, m: Measure, note: str) -> None:
+        conn.execute(
+            insert(db.measure_revisions).values(
+                measure_id=m.id, version=m.version, saved_at=_now(), editor=m.editor, note=note,
+                snapshot=m.model_dump(),
+            )
         )
 
-    def reset_to_seed(self) -> list[Measure]:
-        with self._lock:
-            if self._runtime_path.exists():
-                self._runtime_path.unlink()
-            self._load_seed()
-            self._persist()
-            return self.list_all()
+    @staticmethod
+    def _audit(conn: Connection, actor: str, action: str, measure_id: Optional[str], details: Optional[dict] = None):
+        conn.execute(
+            insert(db.audit_log).values(at=_now(), actor=actor, action=action, measure_id=measure_id, details=details)
+        )
+
+    def _save(self, conn: Connection, old: Measure, new: Measure, note: str, actor: str, action: str,
+              details: Optional[dict] = None) -> Measure:
+        # Optimistic locking: UPDATE проходит только если версию никто не поменял.
+        result = conn.execute(
+            update(db.measures)
+            .where(db.measures.c.id == old.id, db.measures.c.version == old.version)
+            .values(status=new.status, version=new.version, payload=new.model_dump(), updated_at=_now())
+        )
+        if result.rowcount != 1:
+            raise VersionConflict(
+                f"Карточку '{old.id}' только что изменил другой редактор. Обновите страницу и повторите правку."
+            )
+        self._add_revision(conn, new, note)
+        self._audit(conn, actor, action, old.id, {"version": new.version, **(details or {})})
+        return new
+
+    @staticmethod
+    def _get(conn: Connection, measure_id: str) -> Optional[Measure]:
+        row = conn.execute(select(db.measures.c.payload).where(db.measures.c.id == measure_id)).first()
+        return Measure(**row[0]) if row else None
+
+    # --- чтение ---
+
+    def ping(self) -> bool:
+        with self._engine.connect() as conn:
+            conn.execute(select(1))
+        return True
 
     def list_all(self) -> list[Measure]:
-        with self._lock:
-            return list(self._measures.values())
+        with self._engine.connect() as conn:
+            rows = conn.execute(select(db.measures.c.payload).order_by(db.measures.c.id)).all()
+        return [Measure(**r[0]) for r in rows]
 
     def get(self, measure_id: str) -> Optional[Measure]:
-        with self._lock:
-            return self._measures.get(measure_id)
+        with self._engine.connect() as conn:
+            return self._get(conn, measure_id)
+
+    def ruleset_version(self) -> str:
+        """Меняется при любой правке базы — по нему видно, на каких данных получен ответ."""
+        with self._engine.connect() as conn:
+            total, versions = conn.execute(
+                select(func.count(), func.coalesce(func.sum(db.measures.c.version), 0))
+            ).one()
+        return f"{total}.{versions}"
 
     def get_history(self, measure_id: str) -> list[dict[str, Any]]:
-        with self._lock:
-            return list(self._history.get(measure_id, []))
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(db.measure_revisions)
+                .where(db.measure_revisions.c.measure_id == measure_id)
+                .order_by(db.measure_revisions.c.version)
+            ).mappings().all()
+        return [
+            {"version": r["version"], "saved_at": r["saved_at"].isoformat(), "editor": r["editor"],
+             "note": r["note"], "snapshot": r["snapshot"]}
+            for r in rows
+        ]
+
+    def audit_log(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(select(db.audit_log).order_by(desc(db.audit_log.c.id)).limit(limit)).mappings().all()
+        return [
+            {"at": r["at"].isoformat(), "actor": r["actor"], "action": r["action"],
+             "measure_id": r["measure_id"], "details": r["details"]}
+            for r in rows
+        ]
+
+    # --- правила публикации ---
 
     @staticmethod
     def validate_for_publish(measure: Measure) -> None:
@@ -89,78 +150,149 @@ class MeasureStore:
             errors.append("Для публикации требуется срок следующей проверки (next_review_at).")
         if not measure.editor or len(measure.editor.strip()) < 2:
             errors.append("Для публикации требуется указать ответственного редактора.")
+        if not measure.how_to_apply:
+            errors.append("Для публикации нужен хотя бы один шаг в инструкции «как оформить».")
+        if measure.scope == "regional" and not measure.regions:
+            errors.append("Для региональной меры нужно указать регион.")
+        for field in ("verified_at", "next_review_at"):
+            value = getattr(measure, field)
+            if value:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    errors.append(f"Поле {field} должно быть датой в формате ГГГГ-ММ-ДД.")
         if errors:
             raise ValueError(" ".join(errors))
 
-    def create(self, measure: Measure, note: str = "Создание карточки") -> Measure:
-        with self._lock:
-            if measure.id in self._measures:
-                raise ValueError(f"Карточка с id '{measure.id}' уже существует.")
-            if measure.status == "published":
-                self.validate_for_publish(measure)
-            measure.version = 1
-            self._measures[measure.id] = measure
-            self._history[measure.id] = [
-                {
-                    "version": 1,
-                    "saved_at": datetime.now(timezone.utc).isoformat(),
-                    "editor": measure.editor,
-                    "note": note,
-                    "snapshot": measure.model_dump(),
-                }
-            ]
-            self._persist()
-            return measure
+    @staticmethod
+    def _trusted_refs(incoming: list[LegalRef], current: list[LegalRef]) -> list[LegalRef]:
+        """Отпечатки и даты редакций ставит только сверка с порталом, а не клиент.
 
-    def update(self, measure_id: str, patch: MeasureUpdate, note: str = "Обновление карточки") -> Measure:
-        with self._lock:
-            existing = self._measures.get(measure_id)
+        Для уже известных привязок сохраняем проверенные значения; новая привязка
+        остаётся без отпечатка, пока сверка не зафиксирует текст статьи.
+        """
+        known = {(r.act_id, r.article): r for r in current}
+        return [
+            known.get((r.act_id, r.article))
+            or LegalRef(act_id=r.act_id, article=r.article)
+            for r in incoming
+        ]
+
+    # --- запись ---
+
+    def create(self, measure: Measure, note: str = "Создание карточки", actor: str = "editor") -> Measure:
+        from app.legal import ACTS
+
+        unknown = [r.act_id for r in measure.legal_refs if r.act_id not in ACTS]
+        if unknown:
+            raise ValueError(f"Неизвестный закон в привязке: {', '.join(unknown)}.")
+        if measure.status == "published":
+            self.validate_for_publish(measure)
+        measure = measure.model_copy(update={
+            "version": 1, "legal_state": "ok", "legal_note": None,
+            "legal_refs": self._trusted_refs(measure.legal_refs, []),
+        })
+        with self._engine.begin() as conn:
+            if self._get(conn, measure.id):
+                raise ValueError(f"Карточка с id '{measure.id}' уже существует.")
+            self._insert(conn, measure, note)
+            self._audit(conn, actor, "create", measure.id, {"status": measure.status})
+        return measure
+
+    def update(self, measure_id: str, patch: MeasureUpdate, note: str = "Обновление карточки",
+               actor: str = "editor") -> Measure:
+        from app.legal import ACTS
+
+        updates = patch.model_dump(exclude_unset=True)
+        expected = updates.pop("expected_version", None)
+        with self._engine.begin() as conn:
+            existing = self._get(conn, measure_id)
             if not existing:
                 raise KeyError(f"Карточка '{measure_id}' не найдена.")
+            if expected is not None and expected != existing.version:
+                raise VersionConflict(
+                    f"Карточка уже изменена (у вас версия v{expected}, актуальная v{existing.version}). "
+                    "Обновите страницу, чтобы не затереть чужие правки."
+                )
             data = existing.model_dump()
-            updates = patch.model_dump(exclude_unset=True)
             data.update(updates)
             data["version"] = existing.version + 1
+            data["legal_state"] = existing.legal_state
+            data["legal_note"] = existing.legal_note
+            data["legal_refs"] = self._trusted_refs(
+                [LegalRef(**r) if isinstance(r, dict) else r for r in data["legal_refs"]], existing.legal_refs
+            )
             updated = Measure(**data)
+            unknown = [r.act_id for r in updated.legal_refs if r.act_id not in ACTS]
+            if unknown:
+                raise ValueError(f"Неизвестный закон в привязке: {', '.join(unknown)}.")
             if updated.status == "published":
                 self.validate_for_publish(updated)
-            self._measures[measure_id] = updated
-            self._history.setdefault(measure_id, []).append(
-                {
-                    "version": updated.version,
-                    "saved_at": datetime.now(timezone.utc).isoformat(),
-                    "editor": updated.editor,
-                    "note": note,
-                    "snapshot": updated.model_dump(),
-                }
-            )
-            self._persist()
-            return updated
+            return self._save(conn, existing, updated, note, actor, "update", {"fields": sorted(updates)})
 
-    def rollback(self, measure_id: str, target_version: int, editor: str = "Редактор фонда") -> Measure:
-        with self._lock:
-            existing = self._measures.get(measure_id)
+    def rollback(self, measure_id: str, target_version: int, editor: str = "Редактор фонда",
+                 actor: str = "editor") -> Measure:
+        with self._engine.begin() as conn:
+            existing = self._get(conn, measure_id)
             if not existing:
                 raise KeyError(f"Карточка '{measure_id}' не найдена.")
-            revisions = self._history.get(measure_id, [])
-            target = next((r for r in revisions if r["version"] == target_version), None)
-            if not target:
+            row = conn.execute(
+                select(db.measure_revisions.c.snapshot).where(
+                    db.measure_revisions.c.measure_id == measure_id,
+                    db.measure_revisions.c.version == target_version,
+                )
+            ).first()
+            if not row:
                 raise KeyError(f"Версия {target_version} не найдена для карточки '{measure_id}'.")
-            restored_data = dict(target["snapshot"])
-            restored_data["version"] = existing.version + 1
-            restored_data["editor"] = editor
-            restored = Measure(**restored_data)
+            data = dict(row[0])
+            data["version"] = existing.version + 1
+            data["editor"] = editor
+            # Откат возвращает текст карточки, но не отменяет факт изменения закона.
+            data["legal_state"] = existing.legal_state
+            data["legal_note"] = existing.legal_note
+            data["legal_refs"] = self._trusted_refs(
+                [LegalRef(**r) for r in data.get("legal_refs", [])], existing.legal_refs
+            )
+            restored = Measure(**data)
             if restored.status == "published":
                 self.validate_for_publish(restored)
-            self._measures[measure_id] = restored
-            revisions.append(
-                {
-                    "version": restored.version,
-                    "saved_at": datetime.now(timezone.utc).isoformat(),
-                    "editor": editor,
-                    "note": f"Откат к версии v{target_version}",
-                    "snapshot": restored.model_dump(),
+            return self._save(conn, existing, restored, f"Откат к версии v{target_version}", actor, "rollback",
+                              {"target_version": target_version})
+
+    def set_legal_state(self, measure_id: str, state: str, note: Optional[str], refs: list[LegalRef]) -> Measure:
+        """Вызывается сверкой с законодательной базой."""
+        with self._engine.begin() as conn:
+            existing = self._get(conn, measure_id)
+            if not existing:
+                raise KeyError(measure_id)
+            updated = existing.model_copy(
+                update={"legal_state": state, "legal_note": note, "legal_refs": refs, "version": existing.version + 1}
+            )
+            action = "legal_hold" if state != "ok" else "legal_ok"
+            label = "Сверка с законом: карточка снята с показа" if state != "ok" else "Сверка с законом: без изменений"
+            return self._save(conn, existing, updated, label, "legal-sync", action, {"state": state, "note": note})
+
+    def confirm_legal(self, measure_id: str, refs: list[LegalRef], editor: str,
+                      expected_version: Optional[int] = None, actor: str = "editor") -> Measure:
+        with self._engine.begin() as conn:
+            existing = self._get(conn, measure_id)
+            if not existing:
+                raise KeyError(f"Карточка '{measure_id}' не найдена.")
+            if expected_version is not None and expected_version != existing.version:
+                raise VersionConflict("Карточка изменилась, пока вы её проверяли. Обновите страницу.")
+            updated = existing.model_copy(
+                update={
+                    "legal_state": "ok", "legal_note": None, "legal_refs": refs, "editor": editor,
+                    "verified_at": _now().date().isoformat(), "version": existing.version + 1,
                 }
             )
-            self._persist()
-            return restored
+            return self._save(conn, existing, updated, "Редактор подтвердил соответствие действующей редакции",
+                              actor, "legal_confirm")
+
+    def reset_to_seed(self, actor: str = "editor") -> list[Measure]:
+        with self._engine.begin() as conn:
+            conn.execute(delete(db.measure_revisions))
+            conn.execute(delete(db.measures))
+            self._load_seed(conn)
+            self._audit(conn, actor, "reset_to_seed", None)
+        return self.list_all()

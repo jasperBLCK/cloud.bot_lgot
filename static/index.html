@@ -79,6 +79,13 @@
       <div id="editor-workspace" style="display:none">
         <div class="card">
           <div class="editor-toolbar">
+            <div><strong>Требуют внимания</strong> <span id="legal-sync-status" style="font-size:12px;color:var(--muted)"></span></div>
+            <button class="btn btn-sm btn-primary" id="btn-legal-sync">Сверить с законами</button>
+          </div>
+          <div id="review-queue" style="font-size:13px">Загрузка…</div>
+        </div>
+        <div class="card">
+          <div class="editor-toolbar">
             <div class="chips" id="editor-filters">
               <button class="btn btn-sm btn-primary" data-filter="all">Все</button>
               <button class="btn btn-sm" data-filter="published">Опубликовано</button>
@@ -120,13 +127,11 @@
             Загрузка...
           </div>
           <div class="audit-grid" id="analytics-counters"></div>
-          <h4 style="margin:16px 0 8px;font-size:13px;color:var(--muted)">Сообщения пользователей о неточностях</h4>
-          <div id="analytics-reports" style="font-size:13px;color:var(--muted)">Пока нет сообщений.</div>
         </div>
 
         <div class="card">
           <div class="section-heading" style="margin-top:0">
-            <span>Автотесты Rule Engine (14 сценариев брифа)</span>
+            <span>Автотесты Rule Engine (сценарии приёмки)</span>
             <button class="btn btn-sm btn-primary" id="btn-run-tests">Запустить тесты</button>
           </div>
           <p style="font-size:13px;color:var(--muted);margin-top:0">

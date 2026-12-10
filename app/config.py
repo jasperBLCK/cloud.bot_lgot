@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+
+DEMO_EDITOR_PIN = "detinashi2026"
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_env: str
+    database_url: str
+    editor_token_sha256: Optional[str]
+    rate_limit_per_minute: int
+    auth_failures_per_minute: int
+    legal_fetch_timeout: float
+    legal_max_staleness_days: int
+    llm_api_key: Optional[str]
+    llm_base_url: str
+    llm_model: str
+
+    @property
+    def is_demo(self) -> bool:
+        return self.app_env == "demo"
+
+
+def load_settings() -> Settings:
+    app_env = os.getenv("APP_ENV", "demo").lower()
+    token_hash = os.getenv("EDITOR_TOKEN_SHA256")
+    token_plain = os.getenv("EDITOR_TOKEN")
+    if not token_hash and token_plain:
+        token_hash = _sha256(token_plain)
+    if not token_hash and app_env == "demo":
+        # Демо-PIN работает только в демо-окружении; в production без токена кабинет закрыт.
+        token_hash = _sha256(os.getenv("EDITOR_DEMO_PIN", DEMO_EDITOR_PIN))
+    return Settings(
+        app_env=app_env,
+        database_url=os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'navigator.db'}"),
+        editor_token_sha256=token_hash.lower() if token_hash else None,
+        rate_limit_per_minute=int(os.getenv("RATE_LIMIT_PER_MINUTE", "240")),
+        auth_failures_per_minute=int(os.getenv("AUTH_FAILURES_PER_MINUTE", "10")),
+        legal_fetch_timeout=float(os.getenv("LEGAL_FETCH_TIMEOUT", "30")),
+        legal_max_staleness_days=int(os.getenv("LEGAL_MAX_STALENESS_DAYS", "7")),
+        llm_api_key=os.getenv("LLM_API_KEY"),
+        llm_base_url=os.getenv("LLM_BASE_URL", "https://foundation-models.api.cloud.ru/v1"),
+        llm_model=os.getenv("LLM_MODEL", "GigaChat/GigaChat-2-Max"),
+    )

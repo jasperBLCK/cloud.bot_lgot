@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import json
-import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Callable
 
 from app.engine import evaluate_measures
 from app.models import Measure, MeasureUpdate, SurveyInput
-from app.storage import MeasureStore
+from app.db import make_engine
+from app.legal import LegalWatch, fingerprint, parse_act_html
+from app.storage import MeasureStore, VersionConflict
 
 SEED_PATH = Path(__file__).resolve().parent.parent / "data" / "measures.json"
 FIXED_TODAY = date(2026, 12, 10)
@@ -136,8 +137,8 @@ def _scenario_6_residence_differs_from_registration() -> tuple[bool, str]:
     matched_ids = {m.measure.id for m in res.matched}
     ok = (
         res.supported_region
-        and "smol-housing-rent-comp" in matched_ids
         and "fed-unemployment-benefit" in matched_ids
+        and any(m.measure.id == "fed-housing-right" and m.registration_note for m in res.matched)
         and res.region_notice is not None
     )
     return ok, "Различены регион проживания (Москва) и регистрации (Смоленская обл.)."
@@ -209,7 +210,7 @@ def _scenario_10_age_23_certificate_eligible() -> tuple[bool, str]:
     )
     matched_ids = {m.measure.id for m in res.matched}
     ok = (
-        "smol-housing-certificate" in matched_ids
+        "fed-housing-payment" in matched_ids
         and "fed-social-stipend" not in matched_ids
         and res.age_pilot_notice is not None
     )
@@ -266,8 +267,8 @@ def _scenario_12_profile_change_recalculates() -> tuple[bool, str]:
 
 
 def _scenario_13_editor_publish_validation_and_rollback() -> tuple[bool, str]:
-    with tempfile.TemporaryDirectory() as tmp:
-        st = MeasureStore(seed_path=SEED_PATH, runtime_path=Path(tmp) / "state.json")
+    if True:
+        st = MeasureStore(make_engine("sqlite://"))
         # 1. Try publishing draft -> succeeds because demo draft has source & verified_at
         updated = st.update("smol-demo-draft-card", MeasureUpdate(status="published", title="Обновлённый заголовок"))
         # 2. Verify validation rejects missing source URL
@@ -295,6 +296,186 @@ def _scenario_14_disclaimer_always_present() -> tuple[bool, str]:
     return ok, "Дисклеймер об отсутствии гарантии назначения присутствует в каждом ответе."
 
 
+def _fake_act(edition: str, articles: dict[str, str]) -> str:
+    body = "".join(f"<p>Статья {num}. {text}</p>" for num, text in articles.items())
+    return f"<html><head><title>Федеральный закон от 01.01.2000 № 1-ФЗ от {edition}</title></head><body>{body}</body></html>"
+
+
+class FakePortal:
+    """Подменяет официальный портал: отдаёт законы в формате ips.pravo.gov.ru."""
+
+    def __init__(self):
+        self.docs = {
+            "159-FZ": ("01.12.2026", {"6": "Образование.", "8": "Жильё.", "8<span class=\"W9\">1</span>": "Выплата.", "9": "Труд.", "10": "Суд."}),
+            "565-FZ": ("01.03.2026", {"47": "Пособие назначается на срок шесть месяцев."}),
+            "324-FZ": ("04.08.2026", {"20": "Категории граждан."}),
+        }
+        self.down: set[str] = set()
+
+    def __call__(self, act) -> str:
+        if act.id in self.down:
+            raise ConnectionError("портал недоступен")
+        edition, articles = self.docs[act.id]
+        return _fake_act(edition, articles)
+
+
+def _legal_env():
+    engine = make_engine("sqlite://")
+    store = MeasureStore(engine)
+    portal = FakePortal()
+    watch = LegalWatch(engine, store, portal)
+    # Базовая линия: редактор подтверждает карточки по текущим текстам фиктивного портала.
+    watch.sync()
+    for m in store.list_all():
+        if m.legal_refs:
+            watch.acknowledge(m.id, "Тест")
+    return store, portal, watch
+
+
+_JOB_SEEKER = dict(region="Смоленская область", registration_region="Смоленская область", age=20,
+                   status="orphan", study_status="not_studying", employment_status="seeking_first_job")
+
+
+def _ids(res) -> set[str]:
+    return {m.measure.id for m in res.matched + res.needs_clarification}
+
+
+def _scenario_15_law_change_hides_card() -> tuple[bool, str]:
+    store, portal, watch = _legal_env()
+    before = _ids(evaluate_measures(store.list_all(), SurveyInput(**_JOB_SEEKER), today=FIXED_TODAY))
+    portal.docs["565-FZ"] = ("01.02.2027", {"47": "Пособие назначается на срок три месяца."})
+    summary = watch.sync()
+    res = evaluate_measures(store.list_all(), SurveyInput(**_JOB_SEEKER), today=FIXED_TODAY)
+    diff = watch.card_diff(store.get("fed-unemployment-benefit"))
+    ok = (
+        "fed-unemployment-benefit" in before
+        and "fed-unemployment-benefit" not in _ids(res)
+        and res.audit.filtered_legal_hold == 1
+        and res.legal_hold_notice is not None
+        and [h["id"] for h in summary["held"]] == ["fed-unemployment-benefit"]
+        and any("три месяца" in line for d in diff for line in d["diff"])
+    )
+    return ok, "Статья закона изменилась → карточка снята с показа, редактор видит, что именно поменялось."
+
+
+def _scenario_16_editor_ack_returns_card() -> tuple[bool, str]:
+    store, portal, watch = _legal_env()
+    portal.docs["565-FZ"] = ("01.02.2027", {"47": "Пособие назначается на срок три месяца."})
+    watch.sync()
+    watch.acknowledge("fed-unemployment-benefit", "Юрист фонда")
+    again = watch.sync()
+    res = evaluate_measures(store.list_all(), SurveyInput(**_JOB_SEEKER), today=FIXED_TODAY)
+    card = store.get("fed-unemployment-benefit")
+    ok = (
+        "fed-unemployment-benefit" in _ids(res)
+        and card.legal_state == "ok"
+        and card.legal_refs[0].checked_edition == "2027-02-01"
+        and not again["held"]
+    )
+    return ok, "После подтверждения редактором карточка возвращается, новая редакция становится эталоном."
+
+
+def _scenario_17_unrelated_amendment_keeps_card() -> tuple[bool, str]:
+    store, portal, watch = _legal_env()
+    # Новая редакция закона: поменялась другая статья и добавилась служебная пометка в нашей.
+    portal.docs["565-FZ"] = ("01.02.2027", {
+        "46": "Новая статья.",
+        "47": "Пособие назначается на срок шесть месяцев. (В редакции Федерального закона от 01.02.2027 № 1-ФЗ)",
+    })
+    summary = watch.sync()
+    card = store.get("fed-unemployment-benefit")
+    ok = not summary["held"] and card.legal_state == "ok" and card.legal_refs[0].checked_edition == "2027-02-01"
+    return ok, "Поправки в других статьях не дают ложной тревоги: сравнивается текст конкретной статьи."
+
+
+def _scenario_18_portal_down_is_safe() -> tuple[bool, str]:
+    store, portal, watch = _legal_env()
+    portal.down = {"159-FZ", "565-FZ", "324-FZ"}
+    summary = watch.sync()
+    res = evaluate_measures(store.list_all(), SurveyInput(**_JOB_SEEKER), today=FIXED_TODAY)
+    ok = len(summary["errors"]) == 3 and not summary["held"] and "fed-unemployment-benefit" in _ids(res) \
+        and watch.last_runs(1)[0]["ok"] is False
+    return ok, "Портал недоступен → сбой записан, карточки не меняются и ложно не скрываются."
+
+
+def _scenario_19_article_removed() -> tuple[bool, str]:
+    store, portal, watch = _legal_env()
+    portal.docs["565-FZ"] = ("01.02.2027", {"48": "Другая статья."})
+    watch.sync()
+    card = store.get("fed-unemployment-benefit")
+    res = evaluate_measures(store.list_all(), SurveyInput(**_JOB_SEEKER), today=FIXED_TODAY)
+    ok = card.legal_state == "missing" and "fed-unemployment-benefit" not in _ids(res)
+    return ok, "Статья исчезла из закона → карточка снята с показа с пометкой «не найдена»."
+
+
+def _scenario_20_version_conflict() -> tuple[bool, str]:
+    st = MeasureStore(make_engine("sqlite://"))
+    st.update("smol-demo-draft-card", MeasureUpdate(title="Правка первого редактора", expected_version=1))
+    conflict = False
+    try:
+        st.update("smol-demo-draft-card", MeasureUpdate(title="Правка второго редактора", expected_version=1))
+    except VersionConflict:
+        conflict = True
+    actions = [a["action"] for a in st.audit_log()]
+    ok = conflict and st.get("smol-demo-draft-card").title == "Правка первого редактора" and actions.count("update") == 1
+    return ok, "Два редактора правят одну версию → вторая правка отклонена, первая не затёрта, действие в журнале."
+
+
+def _scenario_21_seed_matches_law_mapping() -> tuple[bool, str]:
+    seed = {m.id: m for m in _load_seed()}
+    job = seed["fed-unemployment-benefit"]
+    ok = (
+        [(r.act_id, r.article) for r in job.legal_refs][0] == ("565-FZ", "47")
+        and job.rules.employment_status == ["seeking_first_job"]
+        and seed["smol-housing-rent-comp"].status == "draft"
+        and all(m.legal_refs and all(r.checked_fingerprint for r in m.legal_refs)
+                for m in seed.values() if m.scope == "federal")
+        and seed["fed-housing-payment"].rules.age_min == 23
+    )
+    return ok, "Пособие по безработице привязано к ст. 47 закона 565-ФЗ; неподтверждённая карточка не опубликована."
+
+
+def _scenario_22_age_over_limit_retained_right() -> tuple[bool, str]:
+    res = evaluate_measures(
+        _load_seed(),
+        SurveyInput(region="Смоленская область", age=24, status="orphan", study_status="full_time_budget"),
+        today=FIXED_TODAY,
+    )
+    clar = {m.measure.id for m in res.needs_clarification}
+    matched = {m.measure.id for m in res.matched}
+    ok = "fed-social-stipend" in clar and "fed-social-stipend" not in matched
+    return ok, "24 года и очная учёба: гособеспечение не обещаем, но и не отсекаем — «нужно уточнить»."
+
+
+def _scenario_23_excluded_reasons_and_plan() -> tuple[bool, str]:
+    res = evaluate_measures(
+        _load_seed(),
+        SurveyInput(region="Смоленская область", registration_region="Смоленская область", age=19,
+                    status="grad_orphan", study_status="full_time_budget", housing_status="no_housing"),
+        today=FIXED_TODAY,
+    )
+    excluded = {e.id: e.reason for e in res.excluded}
+    college = next((s for s in res.action_plan.steps if s.where.startswith("Учебное заведение")), None)
+    ok = (
+        "fed-housing-payment" in excluded and "23" in excluded["fed-housing-payment"]
+        and college is not None and len(college.measures) >= 2
+        and "Паспорт" in res.action_plan.documents_checklist
+        and res.action_plan.documents_checklist.count("Паспорт") == 1
+    )
+    return ok, "Каждой отсечённой мере — понятная причина; план группирует меры по месту обращения без дублей документов."
+
+
+def _scenario_24_parser_handles_real_markup() -> tuple[bool, str]:
+    raw = _fake_act("30.11.2026", {"8": "Жильё.", "8<span class=\"W9\">1</span>": "Выплата. (В редакции Федерального закона от 01.01.2025 № 5-ФЗ)"})
+    act = parse_act_html(raw)
+    ok = (
+        act.edition == "2026-11-30"
+        and set(act.articles) == {"8", "8.1"}
+        and fingerprint(act.articles["8.1"]) == fingerprint("Статья 8.1. Выплата.")
+    )
+    return ok, "Парсер портала: дата редакции, статьи с индексом (8.1), служебные пометки не влияют на отпечаток."
+
+
 SCENARIOS: list[tuple[str, str, Callable[[], tuple[bool, str]]]] = [
     ("S01", "Выпускник 19 лет, Смоленская обл., очное обучение", _scenario_1_smolensk_student),
     ("S02", "Неподдерживаемый регион (Новосибирская обл.)", _scenario_2_unsupported_region),
@@ -310,6 +491,16 @@ SCENARIOS: list[tuple[str, str, Callable[[], tuple[bool, str]]]] = [
     ("S12", "Смена профиля и региона запускает пересчёт результатов", _scenario_12_profile_change_recalculates),
     ("S13", "Кабинет редактора: валидация публикации, версии и откат", _scenario_13_editor_publish_validation_and_rollback),
     ("S14", "Юридический дисклеймер в каждом ответе (без обещания выплат)", _scenario_14_disclaimer_always_present),
+    ("S15", "Закон изменился → карточка скрыта и попала на проверку", _scenario_15_law_change_hides_card),
+    ("S16", "Редактор подтвердил новую редакцию → карточка возвращена", _scenario_16_editor_ack_returns_card),
+    ("S17", "Поправка в другой статье закона не скрывает карточку", _scenario_17_unrelated_amendment_keeps_card),
+    ("S18", "Портал законодательства недоступен → безопасный отказ", _scenario_18_portal_down_is_safe),
+    ("S19", "Статья удалена из закона → карточка скрыта", _scenario_19_article_removed),
+    ("S20", "Одновременная правка двумя редакторами → конфликт версий", _scenario_20_version_conflict),
+    ("S21", "Привязка карточек к статьям законов (565-ФЗ ст. 47 и др.)", _scenario_21_seed_matches_law_mapping),
+    ("S22", "Старше 23 лет на очной учёбе → «нужно уточнить»", _scenario_22_age_over_limit_retained_right),
+    ("S23", "Причины отсечения мер и план действий", _scenario_23_excluded_reasons_and_plan),
+    ("S24", "Разбор разметки официального портала", _scenario_24_parser_handles_real_markup),
 ]
 
 

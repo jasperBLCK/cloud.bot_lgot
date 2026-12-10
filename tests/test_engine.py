@@ -1,7 +1,9 @@
+import pytest
+
 from tests.scenarios import SCENARIOS
 
 
-def test_all_synthetic_scenarios():
-    for code, name, fn in SCENARIOS:
-        ok, detail = fn()
-        assert ok, f"[{code}] {name} failed: {detail}"
+@pytest.mark.parametrize("code,name,fn", SCENARIOS, ids=[s[0] for s in SCENARIOS])
+def test_synthetic_scenario(code, name, fn):
+    ok, detail = fn()
+    assert ok, f"[{code}] {name} failed: {detail}"

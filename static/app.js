@@ -381,6 +381,29 @@ function renderResults(data) {
     html += `<div class="alert alert-info">${escapeHtml(data.age_pilot_notice)}</div>`;
   }
 
+  if (data.legal_hold_notice) {
+    html += `<div class="alert alert-info">${escapeHtml(data.legal_hold_notice)}</div>`;
+  }
+
+  const plan = data.action_plan;
+  if (plan && plan.steps.length) {
+    html += `<div class="section-heading"><span>Ваш план: куда идти и что взять</span></div>`;
+    html += plan.steps
+      .map(
+        (s, i) => `
+        <div class="card">
+          <strong>${i + 1}. ${escapeHtml(s.where)}</strong>${s.needs_clarification ? " <em>(сначала уточните условия)</em>" : ""}
+          <div>Спросите про: ${s.measures.map(escapeHtml).join("; ")}</div>
+          <div>С чего начать: ${escapeHtml(s.first_action)}</div>
+          <div>Возьмите: ${s.documents.map(escapeHtml).join("; ")}</div>
+        </div>`
+      )
+      .join("");
+    if (plan.next_best_question) {
+      html += `<div class="alert alert-info">Чтобы уточнить результат, ответьте на вопрос: ${escapeHtml(plan.next_best_question)}</div>`;
+    }
+  }
+
   if (data.matched.length) {
     html += `<div class="section-heading"><span>Подходит по вашим ответам (${data.matched.length})</span></div>`;
     html += data.matched.map((item) => renderMeasureCard(item)).join("");
@@ -395,6 +418,12 @@ function renderResults(data) {
     html += `<div class="alert alert-warn">${escapeHtml(data.fallback_guidance)}</div>`;
   }
 
+  if (data.excluded && data.excluded.length) {
+    html += `<details class="audit-box"><summary style="cursor:pointer;font-weight:700;color:var(--text)">Почему не показаны другие меры (${data.excluded.length})</summary>${data.excluded
+      .map((e) => `<div style="margin-top:6px"><strong>${escapeHtml(e.title)}</strong> — ${escapeHtml(e.reason)}</div>`)
+      .join("")}</details>`;
+  }
+
   const a = data.audit;
   html += `
     <details class="audit-box">
@@ -407,6 +436,7 @@ function renderResults(data) {
         <div class="stat-tile"><div class="stat-num">${a.active_evaluated}</div><div class="stat-label">Актуальных проверено</div></div>
         <div class="stat-tile"><div class="stat-num">${a.filtered_expired}</div><div class="stat-label">Скрыто просроченных</div></div>
         <div class="stat-tile"><div class="stat-num">${a.filtered_draft + a.filtered_archived}</div><div class="stat-label">Скрыто черновиков/архива</div></div>
+        <div class="stat-tile"><div class="stat-num">${a.filtered_legal_hold}</div><div class="stat-label">Скрыто: изменился закон</div></div>
       </div>
     </details>
   `;
@@ -651,7 +681,7 @@ document.getElementById("btn-reset-chat").addEventListener("click", () => {
 
 // --- Editor Cabinet ---
 async function editorFetch(url, options = {}) {
-  const headers = { ...(options.headers || {}), "X-Editor-Pin": editorPin };
+  const headers = { ...(options.headers || {}), "X-Editor-Token": editorPin };
   return fetch(url, { ...options, headers });
 }
 
@@ -671,6 +701,81 @@ document.getElementById("btn-editor-login").addEventListener("click", async () =
   const data = await res.json();
   editorItems = data.items;
   renderEditorTable();
+  loadReviewQueue();
+});
+
+async function loadReviewQueue() {
+  const res = await editorFetch("/api/editor/review-queue");
+  if (!res.ok) return;
+  const data = await res.json();
+  const sync = data.legal_sync;
+  const syncText = {
+    fresh: `последняя сверка: ${sync.last_success_at ? sync.last_success_at.slice(0, 16).replace("T", " ") : ""} UTC`,
+    stale: `сверка устарела (${sync.age_days} дн.) — запустите заново`,
+    never_synced: "сверка ещё не запускалась",
+    not_required: "нет карточек с привязкой к законам",
+  }[sync.status];
+  document.getElementById("legal-sync-status").textContent = syncText;
+  const el = document.getElementById("review-queue");
+  if (!data.items.length) {
+    el.textContent = "Очередь пуста: все карточки актуальны.";
+    return;
+  }
+  el.innerHTML = data.items
+    .map(
+      (i) => `
+      <div class="test-row"><div>
+        <strong>${escapeHtml(i.title)}</strong>${i.hidden_from_users ? ' <span class="badge badge-danger">скрыта от пользователей</span>' : ""}
+        ${i.reasons.map((r) => `<div>— ${escapeHtml(r.text)}</div>`).join("")}
+        ${i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm" data-legal-diff="${escapeHtml(i.id)}">Что изменилось</button> <button class="btn btn-sm btn-primary" data-legal-ack="${escapeHtml(i.id)}" data-version="${i.version}">Проверено, карточка верна</button><div data-diff-for="${escapeHtml(i.id)}"></div>` : ""}
+      </div></div>`
+    )
+    .join("");
+}
+
+document.getElementById("review-queue").addEventListener("click", async (e) => {
+  const diffBtn = e.target.closest("[data-legal-diff]");
+  const ackBtn = e.target.closest("[data-legal-ack]");
+  if (diffBtn) {
+    const id = diffBtn.dataset.legalDiff;
+    const res = await editorFetch(`/api/editor/measures/${id}/legal-diff`);
+    const data = await res.json();
+    document.querySelector(`[data-diff-for="${id}"]`).innerHTML = data.refs
+      .filter((r) => r.changed)
+      .map(
+        (r) => `<div style="margin-top:6px"><a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.act_title)}, статья ${escapeHtml(r.article)}</a>
+          (было: ${escapeHtml(r.checked_edition || "—")}, стало: ${escapeHtml(r.current_edition || "—")})
+          <pre style="white-space:pre-wrap;font-size:12px">${r.diff.map(escapeHtml).join("\n") || "Откройте закон по ссылке и сравните текст статьи."}</pre></div>`
+      )
+      .join("");
+  }
+  if (ackBtn) {
+    const res = await editorFetch(`/api/editor/measures/${ackBtn.dataset.legalAck}/legal-ack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ editor: "Редактор фонда", expected_version: Number(ackBtn.dataset.version) }),
+    });
+    if (!res.ok) alert((await res.json()).detail);
+    await loadEditorMeasures();
+    await loadReviewQueue();
+  }
+});
+
+document.getElementById("btn-legal-sync").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  e.target.textContent = "Сверяем…";
+  const res = await editorFetch("/api/editor/legal/sync", { method: "POST" });
+  const data = await res.json();
+  e.target.disabled = false;
+  e.target.textContent = "Сверить с законами";
+  const errors = Object.keys(data.errors || {});
+  alert(
+    errors.length
+      ? `Не удалось получить: ${errors.join(", ")}. Карточки не изменены, попробуйте позже.`
+      : `Сверка завершена. Снято с показа карточек: ${data.held.length}.`
+  );
+  await loadEditorMeasures();
+  await loadReviewQueue();
 });
 
 async function loadEditorMeasures() {
@@ -942,18 +1047,6 @@ async function loadAnalytics() {
       `
     )
     .join("");
-
-  const repEl = document.getElementById("analytics-reports");
-  if (!data.error_reports.length) {
-    repEl.textContent = "Пока нет сообщений о неточностях.";
-  } else {
-    repEl.innerHTML = data.error_reports
-      .map(
-        (r) =>
-          `<div class="test-row"><div><strong>${escapeHtml(r.card_id)}</strong> (${escapeHtml(r.reason)}): ${escapeHtml(r.comment || "без комментария")}</div></div>`
-      )
-      .join("");
-  }
 }
 
 document.getElementById("btn-refresh-analytics").addEventListener("click", loadAnalytics);

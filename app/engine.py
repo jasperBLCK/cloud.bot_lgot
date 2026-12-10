@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
-from app.models import AuditTrace, EvaluatedMeasure, EvaluationResponse, Measure, SurveyInput
+from app.models import (
+    ActionPlan,
+    AuditTrace,
+    EvaluatedMeasure,
+    EvaluationResponse,
+    ExcludedMeasure,
+    Measure,
+    PlanStep,
+    SurveyInput,
+)
 
 SUPPORTED_REGIONS = ["Смоленская область"]
 UNKNOWN_VALUES = {None, "", "unknown", "skip"}
@@ -83,12 +93,14 @@ def evaluate_measures(
     measures: list[Measure],
     survey: SurveyInput,
     today: Optional[date] = None,
+    ruleset_version: str = "",
 ) -> EvaluationResponse:
     eval_date = today or date.today()
 
     filtered_draft = 0
     filtered_archived = 0
     filtered_expired = 0
+    filtered_legal_hold = 0
     active_measures: list[Measure] = []
 
     for m in measures:
@@ -100,6 +112,10 @@ def evaluate_measures(
             continue
         if is_expired(m, eval_date):
             filtered_expired += 1
+            continue
+        if m.legal_state != "ok":
+            # Закон, на который ссылается карточка, изменился — до проверки редактором не показываем.
+            filtered_legal_hold += 1
             continue
         active_measures.append(m)
 
@@ -145,140 +161,22 @@ def evaluate_measures(
 
     matched: list[EvaluatedMeasure] = []
     needs_clarification: list[EvaluatedMeasure] = []
+    excluded: list[ExcludedMeasure] = []
+    unknown_fields: dict[str, int] = {}
 
-    for m in active_measures:
-        reasons: list[str] = []
-        clarify: list[str] = []
-        reg_note: Optional[str] = None
-        is_mismatch = False
-
-        # 1. Region rule
-        if m.scope == "regional":
-            check_region = reg_region if (m.requires_registration_region and reg_region) else residence_region
-            if m.requires_registration_region and residence_region and not reg_region:
-                if residence_region in m.regions:
-                    clarify.append(
-                        f"Мера привязана к постоянной регистрации в регионе «{m.regions[0]}» — уточните, совпадает ли прописка с регионом проживания."
-                    )
-                    reg_note = "Требуется регистрация в регионе действия меры."
-                else:
-                    is_mismatch = True
-            elif not check_region:
-                is_mismatch = True
-            elif check_region not in m.regions:
-                # If residence doesn't match, maybe registration matches for registration-bound measures
-                if m.requires_registration_region and reg_region in m.regions:
-                    reasons.append(f"Регион регистрации совпадает: {reg_region}")
-                    reg_note = f"Оформляется по месту регистрации ({reg_region})."
-                else:
-                    is_mismatch = True
-            else:
-                if m.requires_registration_region and reg_region and residence_region and reg_region != residence_region:
-                    reasons.append(f"Регион регистрации подходит: {reg_region}")
-                    reg_note = f"Вы живёте в другом регионе ({residence_region}), обращаться нужно по месту регистрации ({reg_region})."
-                else:
-                    reasons.append(f"Действует в регионе: {check_region}")
-        else:
-            reasons.append("Федеральная мера — действует по всей России")
-            if m.requires_registration_region and reg_region and residence_region and reg_region != residence_region:
-                reg_note = f"Оформляется по месту постоянной регистрации ({reg_region})."
-            elif m.requires_registration_region and not reg_region and residence_region:
-                reg_note = "Обычно оформляется по месту постоянной регистрации — уточните, если прописка в другом регионе."
-
-        if is_mismatch:
+    for m in sorted(active_measures, key=lambda x: (-x.priority, x.id)):
+        verdict = _evaluate_one(m, survey, residence_region, reg_region, unknown_fields)
+        if verdict.reject_reason:
+            excluded.append(ExcludedMeasure(id=m.id, title=m.title, reason=verdict.reject_reason))
             continue
-
-        rules = m.rules
-
-        # 2. Age rule
-        if rules.age_min is not None or rules.age_max is not None:
-            if survey.age is None:
-                clarify.append(
-                    f"Укажите возраст (для этой меры ориентир: от {rules.age_min or 0} до {rules.age_max or 'без верхнего порога'} лет)."
-                )
-            else:
-                if rules.age_min is not None and survey.age < rules.age_min:
-                    is_mismatch = True
-                if rules.age_max is not None and survey.age > rules.age_max:
-                    is_mismatch = True
-                if not is_mismatch:
-                    reasons.append(f"Возраст ({survey.age} лет) подходит под условия")
-
-        if is_mismatch:
-            continue
-
-        # 3. Social status rule
-        if rules.statuses:
-            if _is_unknown(survey.status):
-                clarify.append(
-                    "Необходимо подтвердить социальный статус (ребёнок-сирота / оставшийся без попечения родителей / выпускник организации)."
-                )
-            elif survey.status not in rules.statuses:
-                is_mismatch = True
-            else:
-                reasons.append(f"Статус подходит: {STATUS_LABELS.get(survey.status, survey.status)}")
-
-        if is_mismatch:
-            continue
-
-        # 4. Study status rule
-        if rules.study_status:
-            if _is_unknown(survey.study_status):
-                clarify.append("Уточните форму обучения (очное бюджетное обучение в колледже/вузе или нет).")
-            elif survey.study_status not in rules.study_status:
-                is_mismatch = True
-            else:
-                reasons.append(f"Обучение: {STUDY_LABELS.get(survey.study_status, survey.study_status)}")
-
-        if is_mismatch:
-            continue
-
-        # 5. Employment status rule
-        if rules.employment_status:
-            if _is_unknown(survey.employment_status):
-                clarify.append("Уточните статус занятости (первый поиск работы, официальная работа или без работы).")
-            elif survey.employment_status not in rules.employment_status:
-                is_mismatch = True
-            else:
-                reasons.append(
-                    f"Занятость: {EMPLOYMENT_LABELS.get(survey.employment_status, survey.employment_status)}"
-                )
-
-        if is_mismatch:
-            continue
-
-        # 6. Housing status rule
-        if rules.housing_status:
-            if _is_unknown(survey.housing_status):
-                clarify.append("Уточните жилищную ситуацию (есть ли своё пригодное жильё, снимаете ли квартиру).")
-            elif survey.housing_status not in rules.housing_status:
-                is_mismatch = True
-            else:
-                reasons.append(f"Жильё: {HOUSING_LABELS.get(survey.housing_status, survey.housing_status)}")
-
-        if is_mismatch:
-            continue
-
-        if clarify:
-            needs_clarification.append(
-                EvaluatedMeasure(
-                    measure=m,
-                    match_level="needs_clarification",
-                    reasons=reasons,
-                    missing_or_clarify=clarify,
-                    registration_note=reg_note,
-                )
-            )
-        else:
-            matched.append(
-                EvaluatedMeasure(
-                    measure=m,
-                    match_level="matched",
-                    reasons=reasons,
-                    missing_or_clarify=[],
-                    registration_note=reg_note,
-                )
-            )
+        item = EvaluatedMeasure(
+            measure=m,
+            match_level="needs_clarification" if verdict.clarify else "matched",
+            reasons=verdict.reasons,
+            missing_or_clarify=verdict.clarify,
+            registration_note=verdict.reg_note,
+        )
+        (needs_clarification if verdict.clarify else matched).append(item)
 
     fallback_guidance: Optional[str] = None
     if not matched and not needs_clarification:
@@ -293,12 +191,21 @@ def evaluate_measures(
             "или обратитесь в МФЦ / соцзащиту по месту постоянной регистрации."
         )
 
+    legal_hold_notice: Optional[str] = None
+    if filtered_legal_hold:
+        legal_hold_notice = (
+            f"Часть мер ({filtered_legal_hold}) временно скрыта: закон, на который они опираются, изменился, "
+            "и мы перепроверяем условия. Загляните позже или уточните в органе опеки."
+        )
+
     audit = AuditTrace(
         total_in_db=len(measures),
         active_evaluated=len(active_measures),
         filtered_draft=filtered_draft,
         filtered_archived=filtered_archived,
         filtered_expired=filtered_expired,
+        filtered_legal_hold=filtered_legal_hold,
+        ruleset_version=ruleset_version,
         supported_regions=SUPPORTED_REGIONS,
         evaluation_date=eval_date.isoformat(),
     )
@@ -312,5 +219,169 @@ def evaluate_measures(
         matched=matched,
         needs_clarification=needs_clarification,
         fallback_guidance=fallback_guidance,
+        legal_hold_notice=legal_hold_notice,
+        excluded=excluded,
+        action_plan=build_action_plan(matched, needs_clarification, unknown_fields),
         audit=audit,
     )
+
+
+QUESTION_BY_FIELD = {
+    "age": "Сколько вам полных лет?",
+    "status": "Есть ли у вас статус ребёнка-сироты или лица из числа детей-сирот? Если не уверены — спросите в органе опеки.",
+    "study_status": "Вы учитесь очно на бюджете?",
+    "employment_status": "Вы сейчас работаете официально или ищете работу?",
+    "housing_status": "Есть ли у вас своё жильё, пригодное для жизни?",
+    "registration_region": "В каком регионе у вас постоянная регистрация (прописка)?",
+}
+
+
+@dataclass
+class _Verdict:
+    reasons: list[str] = field(default_factory=list)
+    clarify: list[str] = field(default_factory=list)
+    reg_note: Optional[str] = None
+    reject_reason: Optional[str] = None
+
+
+def _evaluate_one(
+    m: Measure,
+    survey: SurveyInput,
+    residence_region: Optional[str],
+    reg_region: Optional[str],
+    unknown_fields: dict[str, int],
+) -> _Verdict:
+    """Трёхзначная логика: подходит / нужно уточнить / не подходит (с объяснением причины)."""
+    v = _Verdict()
+
+    def unknown(field_name: str, text: str) -> None:
+        v.clarify.append(text)
+        unknown_fields[field_name] = unknown_fields.get(field_name, 0) + 1
+
+    # 1. Регион
+    if m.scope == "regional":
+        region_label = ", ".join(m.regions)
+        not_here = f"Мера действует только в регионе: {region_label}."
+        if m.requires_registration_region:
+            if reg_region:
+                if reg_region not in m.regions:
+                    v.reject_reason = f"{not_here} Важна регистрация, а вы зарегистрированы в другом регионе."
+                    return v
+                if residence_region and residence_region != reg_region:
+                    v.reasons.append(f"Регион регистрации подходит: {reg_region}")
+                    v.reg_note = (
+                        f"Вы живёте в другом регионе ({residence_region}), обращаться нужно по месту регистрации ({reg_region})."
+                    )
+                else:
+                    v.reasons.append(f"Действует в регионе: {reg_region}")
+            elif residence_region in m.regions:
+                unknown(
+                    "registration_region",
+                    f"Мера привязана к постоянной регистрации в регионе «{m.regions[0]}» — уточните, совпадает ли прописка с регионом проживания.",
+                )
+                v.reg_note = "Требуется регистрация в регионе действия меры."
+            else:
+                v.reject_reason = not_here
+                return v
+        else:
+            if not residence_region or residence_region not in m.regions:
+                v.reject_reason = not_here
+                return v
+            v.reasons.append(f"Действует в регионе: {residence_region}")
+    else:
+        v.reasons.append("Федеральная мера — действует по всей России")
+        if m.requires_registration_region and reg_region and residence_region and reg_region != residence_region:
+            v.reg_note = f"Оформляется по месту постоянной регистрации ({reg_region})."
+        elif m.requires_registration_region and not reg_region and residence_region:
+            v.reg_note = "Обычно оформляется по месту постоянной регистрации — уточните, если прописка в другом регионе."
+
+    rules = m.rules
+
+    # 2. Возраст
+    if rules.age_min is not None or rules.age_max is not None:
+        if survey.age is None:
+            bounds = " ".join(
+                part
+                for part in [
+                    f"от {rules.age_min} лет" if rules.age_min is not None else "",
+                    f"до {rules.age_max} лет" if rules.age_max is not None else "",
+                ]
+                if part
+            )
+            unknown("age", f"Укажите возраст (для этой меры: {bounds}).")
+        elif rules.age_min is not None and survey.age < rules.age_min:
+            v.reject_reason = f"Мера действует с {rules.age_min} лет."
+            return v
+        elif rules.age_max is not None and survey.age > rules.age_max:
+            if not rules.retained_after_age_max:
+                v.reject_reason = f"Мера действует до {rules.age_max} лет."
+                return v
+            v.clarify.append(
+                f"Право возникает до {rules.age_max} лет. Если оно появилось у вас раньше "
+                "(например, вы начали учёбу до этого возраста), оно может сохраняться — уточните это при обращении."
+            )
+        else:
+            v.reasons.append(f"Возраст ({survey.age} лет) подходит под условия")
+
+    # 3–6. Статус, учёба, занятость, жильё
+    checks = [
+        ("status", rules.statuses, survey.status, STATUS_LABELS, "Статус подходит",
+         "Необходимо подтвердить социальный статус (ребёнок-сирота / оставшийся без попечения родителей / выпускник организации).",
+         "Мера предназначена для детей-сирот, детей, оставшихся без попечения родителей, и лиц из их числа."),
+        ("study_status", rules.study_status, survey.study_status, STUDY_LABELS, "Обучение",
+         "Уточните форму обучения (очное бюджетное обучение в колледже/вузе или нет).",
+         "Не подходит по учёбе: нужно — {need}."),
+        ("employment_status", rules.employment_status, survey.employment_status, EMPLOYMENT_LABELS, "Занятость",
+         "Уточните статус занятости (первый поиск работы, официальная работа или без работы).",
+         "Не подходит по занятости: нужно — {need}."),
+        ("housing_status", rules.housing_status, survey.housing_status, HOUSING_LABELS, "Жильё",
+         "Уточните жилищную ситуацию (есть ли своё пригодное жильё, снимаете ли квартиру).",
+         "Не подходит по жилищной ситуации: нужно — {need}."),
+    ]
+    for field_name, allowed, value, labels, ok_prefix, ask, reject in checks:
+        if not allowed:
+            continue
+        if _is_unknown(value):
+            unknown(field_name, ask)
+        elif value not in allowed:
+            v.reject_reason = reject.format(need=" или ".join(labels.get(a, a) for a in allowed))
+            return v
+        else:
+            v.reasons.append(f"{ok_prefix}: {labels.get(value, value)}")
+    return v
+
+
+def build_action_plan(
+    matched: list[EvaluatedMeasure],
+    needs_clarification: list[EvaluatedMeasure],
+    unknown_fields: dict[str, int],
+) -> ActionPlan:
+    """Группирует меры по месту обращения: один визит — несколько мер, общий список документов."""
+    steps: dict[str, PlanStep] = {}
+    checklist: list[str] = []
+    for item in [*matched, *needs_clarification]:
+        m = item.measure
+        where = m.where_to_apply or "Орган социальной защиты по месту жительства"
+        step = steps.get(where)
+        if not step:
+            step = steps[where] = PlanStep(
+                where=where,
+                measures=[],
+                documents=[],
+                first_action=m.how_to_apply[0] if m.how_to_apply else "Уточните порядок оформления.",
+                needs_clarification=True,
+            )
+        step.measures.append(m.title)
+        if item.match_level == "matched":
+            step.needs_clarification = False
+        for doc in m.documents:
+            if doc not in step.documents:
+                step.documents.append(doc)
+            if doc not in checklist:
+                checklist.append(doc)
+    ordered = sorted(steps.values(), key=lambda s: s.needs_clarification)
+    next_q = None
+    if unknown_fields:
+        top = max(unknown_fields.items(), key=lambda kv: kv[1])[0]
+        next_q = QUESTION_BY_FIELD.get(top)
+    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=next_q)

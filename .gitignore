@@ -6,3 +6,5 @@ venv/
 data/runtime_state.json
 .env
 .DS_Store
+data/*.db
+data/*.db-journal

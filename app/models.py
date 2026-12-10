@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 
 
 MeasureStatus = Literal["draft", "published", "archived"]
@@ -13,9 +13,24 @@ class OfficialSource(BaseModel):
     url: str = Field(..., min_length=8)
 
 
+class LegalRef(BaseModel):
+    """Привязка карточки к статье закона и редакции, по которой её сверяли."""
+
+    act_id: str
+    article: str
+    checked_edition: Optional[str] = None
+    checked_fingerprint: Optional[str] = None
+
+
+LegalState = Literal["ok", "changed", "missing"]
+Verification = Literal["source_checked", "needs_expert"]
+
+
 class MeasureRules(BaseModel):
     age_min: Optional[int] = None
     age_max: Optional[int] = None
+    # Право возникает до age_max, но может сохраняться позже (например, до конца учёбы).
+    retained_after_age_max: bool = False
     statuses: Optional[list[str]] = None
     study_status: Optional[list[str]] = None
     employment_status: Optional[list[str]] = None
@@ -46,6 +61,12 @@ class Measure(BaseModel):
     status: MeasureStatus = "draft"
     is_demo: bool = True
     version: int = 1
+    where_to_apply: Optional[str] = None
+    priority: int = Field(default=50, ge=0, le=100)
+    verification: Verification = "needs_expert"
+    legal_refs: list[LegalRef] = Field(default_factory=list)
+    legal_state: LegalState = "ok"
+    legal_note: Optional[str] = None
 
 
 class MeasureUpdate(BaseModel):
@@ -68,11 +89,17 @@ class MeasureUpdate(BaseModel):
     next_review_at: Optional[str] = None
     editor: Optional[str] = None
     status: Optional[MeasureStatus] = None
+    where_to_apply: Optional[str] = None
+    priority: Optional[int] = Field(default=None, ge=0, le=100)
+    verification: Optional[Verification] = None
+    legal_refs: Optional[list[LegalRef]] = None
+    # Версия, которую редактор видел при открытии формы (защита от затирания чужих правок).
+    expected_version: Optional[int] = None
 
 
 class SurveyInput(BaseModel):
-    region: Optional[str] = None
-    registration_region: Optional[str] = None
+    region: Optional[str] = Field(default=None, max_length=80)
+    registration_region: Optional[str] = Field(default=None, max_length=80)
     age: Optional[int] = Field(default=None, ge=0, le=120)
     status: Optional[str] = None
     study_status: Optional[str] = None
@@ -88,12 +115,34 @@ class EvaluatedMeasure(BaseModel):
     registration_note: Optional[str] = None
 
 
+class ExcludedMeasure(BaseModel):
+    id: str
+    title: str
+    reason: str
+
+
+class PlanStep(BaseModel):
+    where: str
+    measures: list[str]
+    documents: list[str]
+    first_action: str
+    needs_clarification: bool = False
+
+
+class ActionPlan(BaseModel):
+    steps: list[PlanStep] = Field(default_factory=list)
+    documents_checklist: list[str] = Field(default_factory=list)
+    next_best_question: Optional[str] = None
+
+
 class AuditTrace(BaseModel):
     total_in_db: int
     active_evaluated: int
     filtered_draft: int
     filtered_archived: int
     filtered_expired: int
+    filtered_legal_hold: int = 0
+    ruleset_version: str = ""
     supported_regions: list[str]
     evaluation_date: str
 
@@ -107,6 +156,9 @@ class EvaluationResponse(BaseModel):
     matched: list[EvaluatedMeasure] = Field(default_factory=list)
     needs_clarification: list[EvaluatedMeasure] = Field(default_factory=list)
     fallback_guidance: Optional[str] = None
+    legal_hold_notice: Optional[str] = None
+    excluded: list[ExcludedMeasure] = Field(default_factory=list)
+    action_plan: ActionPlan = Field(default_factory=ActionPlan)
     audit: AuditTrace
 
 
@@ -120,10 +172,10 @@ class AnalyticsEventInput(BaseModel):
         "unsupported_region",
         "error_reported",
     ]
-    card_id: Optional[str] = None
+    card_id: Optional[str] = Field(default=None, max_length=120)
 
 
 class ErrorReportInput(BaseModel):
-    card_id: str
+    card_id: str = Field(..., max_length=120)
     reason: Literal["outdated_info", "broken_link", "unclear_text", "wrong_match", "other"]
     comment: Optional[str] = Field(default="", max_length=400)
