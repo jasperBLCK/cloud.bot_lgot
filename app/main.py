@@ -18,6 +18,8 @@ from app.accounts import Principal, StaffDirectory
 from app.analytics import AnonymizedAnalytics
 from app.config import Settings, load_settings
 from app.db import make_engine
+from app.citations import build_citations, publication_problems
+from app.demand import DemandMap
 from app.engine import SUPPORTED_REGIONS, evaluate_measures, is_expired
 from app.legal import ACTS, Fetcher, LegalWatch, http_fetcher
 from app.models import (
@@ -56,6 +58,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     engine = make_engine(settings.database_url)
     store = MeasureStore(engine)
     analytics = AnonymizedAnalytics(engine)
+    demand = DemandMap(engine)
     staff = StaffDirectory(engine, settings.staff_token_ttl_days)
     legal = LegalWatch(engine, store, legal_fetcher or http_fetcher(settings.legal_fetch_timeout))
     limiter = SlidingWindowLimiter(settings.rate_limit_per_minute)
@@ -191,7 +194,12 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     @app.post("/api/evaluate", response_model=EvaluationResponse)
     def evaluate(survey: SurveyInput) -> EvaluationResponse:
-        result = evaluate_measures(store.list_all(), survey, ruleset_version=store.ruleset_version())
+        measures = store.list_all()
+        result = evaluate_measures(
+            measures, survey, ruleset_version=store.ruleset_version(),
+            legal_basis=lambda m: build_citations(m, legal.snapshot),
+        )
+        demand.record_evaluation(survey, result, measures)
         analytics.track(AnalyticsEventInput(event="survey_completed"))
         if not result.supported_region:
             analytics.track(AnalyticsEventInput(event="unsupported_region"))
@@ -201,11 +209,19 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     @app.post("/api/analytics/event")
     def track_event(payload: AnalyticsEventInput) -> dict[str, str]:
+        card_ids = {m.id for m in store.list_all()} if payload.card_id else set()
+        if payload.card_id not in card_ids:
+            # card_id приходит от клиента строкой: в счётчики попадает только номер существующей карточки.
+            payload = payload.model_copy(update={"card_id": None})
         analytics.track(payload)
+        if payload.event == "session_started":
+            demand.record_session_start()
+        demand.record_card_event(payload.event, payload.card_id, card_ids)
         return {"status": "recorded"}
 
     @app.post("/api/feedback/error")
     def report_error(report: ErrorReportInput) -> dict:
+        demand.record_report(report.card_id, report.reason, [m.id for m in store.list_all()])
         return {"status": "received", "report": analytics.report_error(report)}
 
     @app.get("/api/analytics/summary")
@@ -266,6 +282,12 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             reasons = []
             if m.legal_state != "ok":
                 reasons.append({"code": "law_changed", "urgency": 0, "text": m.legal_note or "Изменился закон-источник."})
+            unconfirmed = publication_problems(m) if m.status == "published" else []
+            if m.status == "published" and not unconfirmed and not build_citations(m, legal.snapshot):
+                unconfirmed = ["Привязка к закону ещё не сверена с официальным текстом: запустите сверку."]
+            if unconfirmed:
+                reasons.append({"code": "legal_unconfirmed", "urgency": 0,
+                                "text": "Скрыта от пользователей: " + " ".join(unconfirmed)})
             if m.status == "published" and is_expired(m, today):
                 reasons.append({"code": "review_overdue", "urgency": 1, "text": f"Срок проверки истёк {m.next_review_at}; карточка скрыта от пользователей."})
             if by_card.get(m.id):
@@ -281,7 +303,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             if reasons:
                 reasons.sort(key=lambda r: r["urgency"])
                 items.append({"id": m.id, "title": m.title, "version": m.version, "status": m.status,
-                              "hidden_from_users": m.legal_state != "ok" or is_expired(m, today),
+                              "hidden_from_users": m.legal_state != "ok" or is_expired(m, today) or bool(unconfirmed),
                               "reasons": reasons})
         items.sort(key=lambda i: i["reasons"][0]["urgency"])
         return {"items": items, "open_reports": reports, "legal_sync": legal_freshness()}
@@ -292,6 +314,23 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             raise HTTPException(status_code=404, detail="Сообщение не найдено.")
         store.record_audit(who.login, "report_resolve", {"report_id": report_id})
         return {"status": "resolved"}
+
+    # --- карта спроса ---
+
+    @app.get("/api/editor/demand")
+    def demand_map(days: int = 30, _: Principal = Depends(require_editor)) -> dict:
+        """Живые счётчики спроса. Только для сотрудников фонда."""
+        report = demand.report(store.list_all(), days)
+        report.update({"source": "live", "synthetic": False, "notice": None})
+        return report
+
+    if settings.app_env != "production":
+        @app.get("/api/demo/demand")
+        def demand_map_demo(days: int = 30) -> dict:
+            """Синтетический набор для показа карты без трафика. В production этого адреса нет."""
+            from app.demand_demo import demo_report
+
+            return demo_report(store.list_all(), days, datetime.now(timezone.utc).date())
 
     # --- сотрудники ---
 

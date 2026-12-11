@@ -1,4 +1,5 @@
 const SESSION_KEY = "dn_navigator_survey_v1";
+const PLAN_KEY = "dn_navigator_plan_v1";
 
 const DEFAULT_SURVEY = {
   region: null,
@@ -8,6 +9,7 @@ const DEFAULT_SURVEY = {
   study_status: null,
   employment_status: null,
   housing_status: null,
+  birth_month: null,
 };
 
 let survey = loadSurvey();
@@ -111,378 +113,930 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
   });
 });
 
-document.getElementById("btn-glossary").addEventListener("click", () => {
-  document.getElementById("modal-glossary").classList.add("open");
-});
+// --- Опросник: один вопрос на экран ---
+const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+const SOFT_VALUES = ["unknown", "skip"];
 
-// --- Chat Flow ---
 const STEPS = [
   {
     key: "region",
+    short: "Где живёте",
     question: "В каком регионе вы сейчас живёте?",
-    help: "Пилот работает для Смоленской области + федеральных мер по всей РФ. Если вашего региона нет в базе, я честно скажу об этом и покажу федеральные меры.",
+    why: "От региона зависят местные меры поддержки. Федеральные действуют везде.",
+    explain:
+      "Это место, где вы живёте на самом деле: учитесь, работаете, снимаете жильё. Подробная региональная база пока есть только по Смоленской области. Для остальных регионов покажем меры, которые действуют по всей России, и скажем об этом прямо.",
     options: [
-      ["Смоленская область", "Смоленская область (пилот)"],
-      ["Москва", "Москва"],
+      ["Смоленская область", "Смоленская область"],
       ["Ярославская область", "Ярославская область"],
+      ["Москва", "Москва"],
       ["Новосибирская область", "Новосибирская область"],
-      ["unknown", "Не знаю"],
-      ["skip", "Не хочу отвечать"],
+      ["Другой регион", "Другой регион"],
     ],
   },
   {
     key: "registration_region",
-    question: "Постоянная регистрация (прописка) в том же регионе?",
-    help: "Часть льгот (жильё, Центр занятости, аренда) оформляется именно по месту регистрации.",
+    short: "Прописка",
+    question: "Где у вас постоянная регистрация (прописка)?",
+    why: "Жильё и помощь центра занятости оформляют по месту прописки, а не там, где вы живёте.",
+    explain:
+      "Постоянная регистрация — это адрес, записанный в паспорте на странице «Место жительства». Временная регистрация в общежитии сюда не относится. Если не помните — выберите «Не знаю», это не помешает получить план.",
     dynamicOptions: () => {
       const opts = [];
-      if (survey.region && !["unknown", "skip"].includes(survey.region)) {
-        opts.push([survey.region, `Да, тоже ${survey.region}`]);
-      }
-      if (survey.region !== "Смоленская область") {
-        opts.push(["Смоленская область", "Нет, прописка в Смоленской области"]);
-      }
-      opts.push(["Другой регион", "В другом регионе"]);
-      opts.push(["unknown", "Не знаю"]);
-      opts.push(["skip", "Не хочу отвечать"]);
+      const here = survey.region && !SOFT_VALUES.includes(survey.region) && survey.region !== "Другой регион";
+      if (here) opts.push([survey.region, `Там же, где живу — ${survey.region}`]);
+      if (survey.region !== "Смоленская область") opts.push(["Смоленская область", "В Смоленской области"]);
+      opts.push(["Другой регион", here ? "В другом регионе" : "В другом регионе России"]);
       return opts;
     },
   },
   {
     key: "age",
+    short: "Возраст",
     question: "Сколько вам полных лет?",
-    help: "Пилот рассчитан на 18–23 года, но некоторые меры (например, жилищный сертификат) действуют с 23 лет.",
+    why: "Часть мер действует только до определённого возраста — покажем, сколько времени осталось.",
+    explain:
+      "Полных лет — столько, сколько исполнилось в последний день рождения. Дату рождения мы не спрашиваем.",
     type: "age",
   },
   {
     key: "status",
-    question: "Какой у вас социальный статус?",
-    help: "Если формулировки непонятны — нажмите «Словарь терминов» или выберите «Не знаю точно».",
+    short: "Статус",
+    question: "Что из этого про вас?",
+    why: "Почти все меры в навигаторе положены именно при таком статусе.",
+    explain:
+      "Статус подтверждается документом: справкой органа опеки или решением суда. Если не уверены, что он у вас есть, — выберите «Не знаю». Тогда план начнётся с того, где это выяснить.",
     options: [
-      ["grad_orphan", "Выпускник организации для детей-сирот"],
-      ["orphan", "Ребёнок-сирота / лицо из числа детей-сирот"],
-      ["left_without_parental_care", "Оставшийся без попечения родителей"],
-      ["other", "Другой статус"],
-      ["unknown", "Не знаю точно"],
-      ["skip", "Не хочу отвечать"],
+      ["grad_orphan", "Я выпускник детского дома или интерната", "жил(а) в организации для детей-сирот"],
+      ["orphan", "Я сирота", "родителей или единственного родителя не стало, когда мне не было 18"],
+      ["left_without_parental_care", "Я остался(ась) без попечения родителей", "родители лишены прав, ограничены в правах, пропали или не могли воспитывать"],
+      ["other", "Ничего из этого"],
     ],
+    softLabels: { unknown: "Не знаю точно" },
   },
   {
     key: "study_status",
+    short: "Учёба",
     question: "Вы сейчас учитесь?",
-    help: "От формы обучения зависят социальная стипендия, бесплатный проезд и пособие по безработице.",
+    why: "От формы учёбы зависят стипендия, проезд и выплаты при выпуске.",
+    explain:
+      "«Очно» — вы ходите на занятия в будни. «На бюджете» — за учёбу не платите ни вы, ни кто-то за вас. Если учитесь заочно, по вечерам или платно — выберите второй вариант.",
     options: [
-      ["full_time_budget", "Да, очно на бюджете (колледж / вуз)"],
-      ["part_time", "Заочно или платно"],
+      ["full_time_budget", "Да, очно и бесплатно", "колледж, техникум или вуз, бюджетное место"],
+      ["part_time", "Да, но заочно или платно"],
       ["not_studying", "Сейчас не учусь"],
-      ["unknown", "Не знаю"],
-      ["skip", "Не хочу отвечать"],
     ],
   },
   {
     key: "employment_status",
-    question: "Какая ситуация с работой?",
-    help: "Нужно, чтобы проверить повышенное пособие по безработице и требования к жилищному сертификату.",
+    short: "Работа",
+    question: "Как у вас сейчас с работой?",
+    why: "Нужно, чтобы проверить пособие для тех, кто ищет работу впервые, и условия выплаты на жильё.",
+    explain:
+      "«Официально» — по трудовому договору или как самозанятый. Подработка во время учёбы и практика не считаются: если кроме них работы не было, выберите «Ищу первую работу».",
     options: [
-      ["seeking_first_job", "Ищу первую официальную работу"],
-      ["unemployed", "Ищу работу (уже работал официально)"],
-      ["employed", "Официально работаю / самозанятый"],
-      ["unknown", "Не знаю"],
-      ["skip", "Не хочу отвечать"],
+      ["seeking_first_job", "Ищу первую работу", "официально ещё не работал(а)"],
+      ["unemployed", "Ищу работу, раньше уже работал(а) официально"],
+      ["employed", "Работаю официально или самозанятый(ая)"],
     ],
   },
   {
     key: "housing_status",
-    question: "Как сейчас обстоит вопрос с жильём?",
-    help: "Поможет подобрать меры по очереди на квартиру, компенсации аренды или сертификату.",
+    short: "Жильё",
+    question: "Как у вас с жильём?",
+    why: "Нужно, чтобы проверить право на жильё от государства.",
+    explain:
+      "«Своё жильё» — квартира или дом в собственности либо по договору социального найма. «Закреплённое» — жильё, которое сохранили за вами, пока вы были в детском доме. Общежитие и съёмная квартира своим жильём не считаются.",
     options: [
-      ["no_housing", "Нет своего пригодного жилья"],
+      ["no_housing", "Своего жилья нет", "живу в общежитии, у знакомых или родственников"],
       ["renting", "Снимаю жильё"],
-      ["unsuitable_housing", "Закреплённое жильё непригодно для жизни"],
-      ["has_housing", "Есть своё пригодное жильё"],
-      ["unknown", "Не знаю"],
-      ["skip", "Не хочу отвечать"],
+      ["unsuitable_housing", "Жильё есть, но жить в нём нельзя", "аварийное, тесное или там живут лишённые прав родители"],
+      ["has_housing", "Есть своё жильё, в нём можно жить"],
     ],
   },
 ];
 
+let view = "intro"; // intro | question | plan
+let editing = false; // вопрос открыт из плана: после ответа возвращаемся к плану
+let explainOpen = false;
+let sharedNotice = false;
+let openStep = null;
+let planState = loadPlanState();
+
+function loadPlanState() {
+  try {
+    return { done: {}, docs: {}, ...JSON.parse(sessionStorage.getItem(PLAN_KEY) || "{}") };
+  } catch {
+    return { done: {}, docs: {} };
+  }
+}
+
+function savePlanState() {
+  sessionStorage.setItem(PLAN_KEY, JSON.stringify(planState));
+}
+
+function isAnswered(key) {
+  return survey[key] !== null && survey[key] !== undefined;
+}
+
+function isSoft(key) {
+  return !isAnswered(key) || SOFT_VALUES.includes(survey[key]);
+}
+
+function surveyComplete() {
+  return STEPS.every((s) => isAnswered(s.key));
+}
+
+function stepOptions(step) {
+  return step.dynamicOptions ? step.dynamicOptions() : step.options;
+}
+
 function formatAnswer(key, val) {
   if (val === null || val === undefined) return "—";
-  if (key === "age") return val === "skip" ? "Не хочу отвечать" : `${val} лет`;
-  if (key === "region" || key === "registration_region") {
-    if (val === "unknown") return "Не знаю";
-    if (val === "skip") return "Не хочу отвечать";
-    return val;
-  }
+  if (val === "unknown") return "Не знаю";
+  if (val === "skip") return "Не хочу отвечать";
+  if (key === "age") return `${val} ${pluralRu(val, "год", "года", "лет")}`;
+  if (key === "region" || key === "registration_region") return val;
   return (LABELS[key] && LABELS[key][val]) || val;
 }
 
-function renderChat() {
-  const box = document.getElementById("chat-messages");
-  let html = `
-    <div class="msg msg-bot">
-      <strong>Привет! Я навигатор мер поддержки.</strong><br/>
-      Помогу понять, какие льготы и выплаты стоит проверить в вашей ситуации и с чего начать оформление.<br/><br/>
-      <span style="color:var(--muted);font-size:13px">
-        • Личные документы, ФИО, паспорт и СНИЛС отправлять <strong>не нужно</strong>.<br/>
-        • Ответы не сохраняются после закрытия вкладки.<br/>
-        • Я не заменяю Госуслуги и не принимаю решение о назначении выплат.
-      </span>
-    </div>
-  `;
-
-  STEPS.forEach((step, idx) => {
-    const val = survey[step.key];
-    if (idx < currentStep || val !== null) {
-      html += `<div class="msg msg-bot">${escapeHtml(step.question)}</div>`;
-      if (val !== null) {
-        html += `
-          <div class="msg msg-user" data-edit-step="${idx}" title="Нажмите, чтобы изменить ответ">
-            ${escapeHtml(formatAnswer(step.key, val))}
-            <span class="msg-user-hint">Нажмите, чтобы изменить</span>
-          </div>
-        `;
-      }
-    }
-  });
-
-  box.innerHTML = html;
-  box.scrollTop = box.scrollHeight;
-
-  box.querySelectorAll("[data-edit-step]").forEach((el) => {
-    el.addEventListener("click", () => {
-      currentStep = Number(el.dataset.editStep);
-      renderStepBox();
-    });
-  });
-
-  renderStepBox();
+function pluralRu(n, one, few, many) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n100 >= 11 && n100 <= 14) return many;
+  if (n10 === 1) return one;
+  if (n10 >= 2 && n10 <= 4) return few;
+  return many;
 }
 
-function renderStepBox() {
-  const stepBox = document.getElementById("step-box");
+function navRoot() {
+  return document.getElementById("nav-root");
+}
 
-  if (currentStep >= STEPS.length) {
-    stepBox.innerHTML = `
-      <div class="step-title">Анкета заполнена</div>
-      <div class="step-help">Нажмите на любой ответ выше или на тег ниже, чтобы изменить его — список мер пересчитается автоматически.</div>
-      <div class="profile-summary">
-        ${STEPS.map(
-          (s, i) =>
-            `<button class="profile-pill" data-jump="${i}">${escapeHtml(formatAnswer(s.key, survey[s.key]))} ✎</button>`
-        ).join("")}
-      </div>
-    `;
-    stepBox.querySelectorAll("[data-jump]").forEach((b) => {
-      b.addEventListener("click", () => {
-        currentStep = Number(b.dataset.jump);
-        renderStepBox();
-      });
-    });
-    return;
-  }
+function render() {
+  if (view === "question") renderQuestion();
+  else if (view === "plan") renderPlan();
+  else renderIntro();
+}
 
+function goTo(nextView, { scroll = true } = {}) {
+  view = nextView;
+  explainOpen = false;
+  render();
+  if (scroll) window.scrollTo({ top: 0 });
+}
+
+function renderIntro() {
+  const started = STEPS.some((s) => isAnswered(s.key));
+  navRoot().innerHTML = `
+    <div class="intro">
+      <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
+      <p class="intro-lead">
+        ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
+      </p>
+      <button class="btn btn-primary btn-lg" data-action="start">${started ? "Продолжить" : "Начать"}</button>
+      <p class="intro-time">Займёт около двух минут</p>
+      <ul class="promise-list">
+        <li><strong>Без регистрации</strong><span>Не нужны имя, паспорт, СНИЛС и Госуслуги.</span></li>
+        <li><strong>Ответы остаются у вас</strong><span>Они хранятся только в этой вкладке и пропадут, когда вы её закроете.</span></li>
+        <li><strong>Можно не знать</strong><span>В каждом вопросе есть «Не знаю» и «Не хочу отвечать».</span></li>
+      </ul>
+      <p class="intro-note">
+        Навигатор не назначает выплаты и ничего не обещает. Он объясняет, что стоит проверить и куда обратиться.
+        Решение принимают государственные органы.
+      </p>
+    </div>
+  `;
+}
+
+function renderQuestion() {
   const step = STEPS[currentStep];
+  const value = survey[step.key];
+  const soft = step.softLabels || {};
+  let answers = "";
+
   if (step.type === "age") {
-    const currentAge = typeof survey.age === "number" ? survey.age : "";
-    stepBox.innerHTML = `
-      <div class="step-title">Шаг ${currentStep + 1} из ${STEPS.length}: ${escapeHtml(step.question)}</div>
-      <div class="step-help">${escapeHtml(step.help)}</div>
-      <div class="age-row">
-        <input type="number" id="age-input" min="14" max="99" placeholder="Например, 19" value="${currentAge}" style="width:140px" />
-        <button class="btn btn-primary" id="age-submit">Далее</button>
-        <button class="chip chip-muted" id="age-skip">Не хочу отвечать</button>
-      </div>
-      <div class="chips">
-        ${[17, 18, 19, 20, 21, 22, 23, 24]
-          .map((a) => `<button class="chip" data-age="${a}">${a} лет</button>`)
+    const ages = [17, 18, 19, 20, 21, 22, 23, 24];
+    const custom = typeof value === "number" && !ages.includes(value);
+    answers = `
+      <div class="age-grid">
+        ${ages
+          .map((a) => `<button class="opt opt-age${value === a ? " selected" : ""}" data-age="${a}">${a}</button>`)
           .join("")}
       </div>
+      <details class="age-other"${custom ? " open" : ""}>
+        <summary>Мне меньше 17 или больше 24</summary>
+        <div class="age-row">
+          <input type="number" id="age-input" inputmode="numeric" min="14" max="99" placeholder="Возраст" value="${custom ? value : ""}" aria-label="Возраст, полных лет" />
+          <button class="btn btn-primary" data-action="age-submit">Дальше</button>
+        </div>
+      </details>
     `;
-    document.getElementById("age-submit").addEventListener("click", () => {
-      const v = parseInt(document.getElementById("age-input").value, 10);
-      if (Number.isNaN(v) || v < 0 || v > 120) return;
-      applyAnswer("age", v);
-    });
-    document.getElementById("age-skip").addEventListener("click", () => applyAnswer("age", null, true));
-    stepBox.querySelectorAll("[data-age]").forEach((b) => {
-      b.addEventListener("click", () => applyAnswer("age", Number(b.dataset.age)));
-    });
-    return;
+  } else {
+    answers = `<div class="opt-list">${stepOptions(step)
+      .map(
+        ([val, label, hint]) => `
+          <button class="opt${value === val ? " selected" : ""}" data-val="${escapeHtml(val)}">
+            <span class="opt-label">${escapeHtml(label)}</span>
+            ${hint ? `<span class="opt-hint">${escapeHtml(hint)}</span>` : ""}
+          </button>`
+      )
+      .join("")}</div>`;
   }
 
-  const options = step.dynamicOptions ? step.dynamicOptions() : step.options;
-  stepBox.innerHTML = `
-    <div class="step-title">Шаг ${currentStep + 1} из ${STEPS.length}: ${escapeHtml(step.question)}</div>
-    <div class="step-help">${escapeHtml(step.help)}</div>
-    <div class="chips">
-      ${options
-        .map(([val, label]) => {
-          const muted = val === "unknown" || val === "skip" ? " chip-muted" : "";
-          return `<button class="chip${muted}" data-val="${escapeHtml(val)}">${escapeHtml(label)}</button>`;
-        })
-        .join("")}
+  navRoot().innerHTML = `
+    <div class="q-wrap">
+      <div class="q-card">
+        <div class="q-progress">
+          <div class="q-steps" role="progressbar" aria-label="Пройдено вопросов" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${currentStep}">
+            ${STEPS.map((_, i) => `<span class="${i < currentStep ? "is-done" : i === currentStep ? "is-current" : ""}"></span>`).join("")}
+          </div>
+          <div class="q-progress-text">Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
+        </div>
+        <h2 class="q-title">${escapeHtml(step.question)}</h2>
+        <p class="q-why">${escapeHtml(step.why)}</p>
+        <button class="link-btn" data-action="explain" aria-expanded="${explainOpen}">${explainOpen ? "Скрыть пояснение" : "Что это значит?"}</button>
+        ${explainOpen ? `<div class="q-explain">${escapeHtml(step.explain)}</div>` : ""}
+        ${answers}
+        <div class="soft-row">
+          <button class="opt opt-soft${value === "unknown" ? " selected" : ""}" data-val="unknown">${escapeHtml(soft.unknown || "Не знаю")}</button>
+          <button class="opt opt-soft${value === "skip" ? " selected" : ""}" data-val="skip">Не хочу отвечать</button>
+        </div>
+        <div class="q-nav">
+          <button class="btn" data-action="back">${editing ? "Вернуться к плану" : "Назад"}</button>
+          ${!editing && isAnswered(step.key) ? `<button class="btn" data-action="next">Дальше</button>` : ""}
+        </div>
+      </div>
+      <p class="q-privacy">Ответы хранятся только в этой вкладке браузера.</p>
     </div>
   `;
-  stepBox.querySelectorAll("[data-val]").forEach((btn) => {
-    btn.addEventListener("click", () => applyAnswer(step.key, btn.dataset.val));
-  });
 }
 
-function applyAnswer(key, value, skippedAge = false) {
-  survey[key] = skippedAge ? null : value;
+function applyAnswer(key, value) {
+  const changed = survey[key] !== value;
+  const wasAnswered = isAnswered(key);
+  survey[key] = value;
   saveSurvey();
+  if (changed && wasAnswered) trackEvent("answer_changed");
 
-  // Advance to next unanswered step (or next step)
-  if (currentStep < STEPS.length) {
-    currentStep += 1;
+  if (editing) {
+    // Варианты прописки зависят от региона: после смены региона переспрашиваем и её.
+    if (key === "region" && changed) {
+      survey.registration_region = null;
+      saveSurvey();
+      currentStep = STEPS.findIndex((s) => s.key === "registration_region");
+      goTo("question");
+      return;
+    }
+    showPlan();
+    return;
   }
-  renderChat();
+  if (currentStep < STEPS.length - 1) {
+    currentStep += 1;
+    goTo("question");
+  } else {
+    showPlan();
+  }
+}
+
+function showPlan() {
+  editing = false;
+  openStep = null;
+  view = "plan";
+  explainOpen = false;
+  navRoot().innerHTML = `<div class="q-wrap"><div class="card">Составляем план…</div></div>`;
+  window.scrollTo({ top: 0 });
   evaluateSurvey();
 }
 
+function editAnswer(key) {
+  currentStep = Math.max(0, STEPS.findIndex((s) => s.key === key));
+  editing = true;
+  goTo("question");
+}
+
 async function evaluateSurvey() {
+  const soft = (v) => (v === null || v === undefined ? null : v);
   const payload = {
-    region: survey.region,
-    registration_region: survey.registration_region,
+    region: soft(survey.region),
+    registration_region: soft(survey.registration_region),
     age: typeof survey.age === "number" ? survey.age : null,
-    status: survey.status,
-    study_status: survey.study_status,
-    employment_status: survey.employment_status,
-    housing_status: survey.housing_status,
+    status: soft(survey.status),
+    study_status: soft(survey.study_status),
+    employment_status: soft(survey.employment_status),
+    housing_status: soft(survey.housing_status),
+    birth_month: typeof survey.birth_month === "number" ? survey.birth_month : null,
   };
-
-  const res = await fetch("/api/evaluate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  lastEval = await res.json();
-  renderResults(lastEval);
-}
-
-function renderResults(data) {
-  const container = document.getElementById("results-content");
-  let html = "";
-
-  html += `<div class="alert alert-neutral"><strong>Важно:</strong> ${escapeHtml(data.disclaimer)}</div>`;
-
-  if (data.contradictions && data.contradictions.length) {
-    data.contradictions.forEach((c) => {
-      html += `<div class="alert alert-danger"><strong>Нужно уточнение (противоречие в ответах):</strong> ${escapeHtml(c)}</div>`;
+  try {
+    const res = await fetch("/api/evaluate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
-  }
-
-  if (data.region_notice) {
-    html += `<div class="alert ${data.supported_region ? "alert-info" : "alert-warn"}">${escapeHtml(data.region_notice)}</div>`;
-  }
-
-  if (data.age_pilot_notice) {
-    html += `<div class="alert alert-info">${escapeHtml(data.age_pilot_notice)}</div>`;
-  }
-
-  if (data.legal_hold_notice) {
-    html += `<div class="alert alert-info">${escapeHtml(data.legal_hold_notice)}</div>`;
-  }
-
-  const plan = data.action_plan;
-  if (plan && plan.steps.length) {
-    html += `<div class="section-heading"><span>Ваш план: куда идти и что взять</span></div>`;
-    html += plan.steps
-      .map(
-        (s, i) => `
-        <div class="card">
-          <strong>${i + 1}. ${escapeHtml(s.where)}</strong>${s.needs_clarification ? " <em>(сначала уточните условия)</em>" : ""}
-          <div>Спросите про: ${s.measures.map(escapeHtml).join("; ")}</div>
-          <div>С чего начать: ${escapeHtml(s.first_action)}</div>
-          <div>Возьмите: ${s.documents.map(escapeHtml).join("; ")}</div>
-        </div>`
-      )
-      .join("");
-    if (plan.next_best_question) {
-      html += `<div class="alert alert-info">Чтобы уточнить результат, ответьте на вопрос: ${escapeHtml(plan.next_best_question)}</div>`;
+    if (!res.ok) throw new Error(String(res.status));
+    lastEval = await res.json();
+  } catch {
+    if (view === "plan") {
+      navRoot().innerHTML = `
+        <div class="q-wrap"><div class="q-card">
+          <div class="alert alert-danger">Не получилось составить план: нет связи с сервисом. Ваши ответы сохранены в этой вкладке.</div>
+          <button class="btn btn-primary" data-action="retry">Попробовать ещё раз</button>
+        </div></div>`;
     }
+    return;
   }
-
-  if (data.matched.length) {
-    html += `<div class="section-heading"><span>Подходит по вашим ответам (${data.matched.length})</span></div>`;
-    html += data.matched.map((item) => renderMeasureCard(item)).join("");
-  }
-
-  if (data.needs_clarification.length) {
-    html += `<div class="section-heading"><span>Потенциально подходит — нужно уточнить (${data.needs_clarification.length})</span></div>`;
-    html += data.needs_clarification.map((item) => renderMeasureCard(item)).join("");
-  }
-
-  if (data.fallback_guidance) {
-    html += `<div class="alert alert-warn">${escapeHtml(data.fallback_guidance)}</div>`;
-  }
-
-  if (data.excluded && data.excluded.length) {
-    html += `<details class="audit-box"><summary style="cursor:pointer;font-weight:700;color:var(--text)">Почему не показаны другие меры (${data.excluded.length})</summary>${data.excluded
-      .map((e) => `<div style="margin-top:6px"><strong>${escapeHtml(e.title)}</strong> — ${escapeHtml(e.reason)}</div>`)
-      .join("")}</details>`;
-  }
-
-  const a = data.audit;
-  html += `
-    <details class="audit-box">
-      <summary style="cursor:pointer;font-weight:700;color:var(--text)">Под капотом: прозрачность Rule Engine (для жюри)</summary>
-      <div style="margin-top:6px">
-        Подбор выполнен детерминированными правилами (0% LLM-галлюцинаций). Дата проверки актуальности: <strong>${escapeHtml(a.evaluation_date)}</strong>.
-      </div>
-      <div class="audit-grid">
-        <div class="stat-tile"><div class="stat-num">${a.total_in_db}</div><div class="stat-label">Всего в базе</div></div>
-        <div class="stat-tile"><div class="stat-num">${a.active_evaluated}</div><div class="stat-label">Актуальных проверено</div></div>
-        <div class="stat-tile"><div class="stat-num">${a.filtered_expired}</div><div class="stat-label">Скрыто просроченных</div></div>
-        <div class="stat-tile"><div class="stat-num">${a.filtered_draft + a.filtered_archived}</div><div class="stat-label">Скрыто черновиков/архива</div></div>
-        <div class="stat-tile"><div class="stat-num">${a.filtered_legal_hold}</div><div class="stat-label">Скрыто: изменился закон</div></div>
-      </div>
-    </details>
-  `;
-
-  container.innerHTML = html;
-
-  container.querySelectorAll("[data-open-card]").forEach((el) => {
-    el.addEventListener("click", () => {
-      const id = el.dataset.openCard;
-      const all = [...data.matched, ...data.needs_clarification];
-      const found = all.find((x) => x.measure.id === id);
-      if (found) openCardModal(found);
-    });
-  });
+  if (view === "plan") renderPlan();
 }
 
-function renderMeasureCard(item) {
-  const m = item.measure;
-  const isMatch = item.match_level === "matched";
-  const scopeLabel = m.scope === "federal" ? "Федеральная" : m.regions.join(", ");
+function renderResults() {
+  if (view === "plan") renderPlan();
+}
 
-  return `
-    <div class="measure-item" data-open-card="${escapeHtml(m.id)}">
-      <div class="measure-top">
-        <span class="badge ${isMatch ? "badge-match" : "badge-clarify"}">
-          ${isMatch ? "Подходит по ответам" : "Нужно уточнить"}
-        </span>
-        <span class="badge badge-cat">${escapeHtml(m.category)}</span>
-        <span class="badge badge-demo">${escapeHtml(scopeLabel)}</span>
-        ${m.is_demo ? '<span class="badge badge-demo">Демо-данные</span>' : ""}
-      </div>
-      <div class="measure-title">${escapeHtml(m.title)}</div>
-      <div class="measure-desc">${escapeHtml(m.short_description)}</div>
-      ${
-        item.registration_note
-          ? `<div style="font-size:12px;color:var(--primary);margin-bottom:6px">ℹ ${escapeHtml(item.registration_note)}</div>`
-          : ""
-      }
-      <ul class="measure-reasons">
-        ${item.reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
-        ${item.missing_or_clarify
-          .map((c) => `<li style="color:var(--warn)"><strong>Уточнить:</strong> ${escapeHtml(c)}</li>`)
+// --- Личный план ---
+function allItems(data) {
+  return [...data.matched, ...data.needs_clarification];
+}
+
+function stepDone(step) {
+  return Boolean(planState.done[step.where]);
+}
+
+function firstSoftStep() {
+  return STEPS.find((s) => isSoft(s.key));
+}
+
+function stepClarify(step) {
+  const seen = [];
+  step.items.forEach((it) => it.clarify.forEach((c) => !seen.includes(c) && seen.push(c)));
+  return seen;
+}
+
+function phraseFor(step) {
+  const topics = step.items.map((it) => `«${it.title}»`).join(", ");
+  return `Здравствуйте. Я хочу узнать, могу ли я получить: ${topics}. Подскажите, пожалуйста, какие документы нужны и как подать заявление.`;
+}
+
+function deadlineBadge(d) {
+  if (d.kind === "age_start") return `с ${d.boundary_age} лет`;
+  if (d.urgency === "now") return "не откладывайте";
+  if (d.exact) return `осталось ≈ ${d.months_min} мес.`;
+  if (d.months_min === 0) return d.months_max === 12 ? "осталось меньше года" : `осталось меньше ${d.months_max} мес.`;
+  if (d.months_min % 12 || d.months_max % 12) return `осталось ${d.months_min}–${d.months_max} мес.`;
+  return `осталось ${d.months_min / 12}–${d.months_max / 12} ${pluralRu(d.months_max / 12, "год", "года", "лет")}`;
+}
+
+function renderDeadlines(plan) {
+  const limits = plan.deadlines.filter((d) => d.kind === "age_limit");
+  const starts = plan.deadlines.filter((d) => d.kind === "age_start");
+  const cardNotes = [];
+  plan.steps.forEach((s) =>
+    s.items.forEach((it) => {
+      if (it.deadline_note) cardNotes.push(it);
+    })
+  );
+  if (!plan.deadlines.length && !cardNotes.length) return "";
+
+  // Меры с одинаковым сроком показываем одной строкой, чтобы не повторять текст
+  const groupRows = (list) => {
+    const groups = [];
+    list.forEach((d) => {
+      const g = groups.find((x) => x.text === d.text && x.urgency === d.urgency);
+      if (g) g.items.push(d);
+      else groups.push({ text: d.text, urgency: d.urgency, kind: d.kind, badge: deadlineBadge(d), items: [d] });
+    });
+    return groups
+      .map(
+        (g) => `
+    <li class="dl dl-${g.urgency}${g.kind === "age_start" ? " dl-future" : ""}">
+      <div class="dl-badge">${escapeHtml(g.badge)}</div>
+      <ul class="dl-titles">
+        ${g.items
+          .map((d) =>
+            d.kind === "age_limit"
+              ? `<li><button class="link-btn dl-title" data-open-card="${escapeHtml(d.measure_id)}">${escapeHtml(d.title)}</button></li>`
+              : `<li><span class="dl-title">${escapeHtml(d.title)}</span></li>`
+          )
           .join("")}
       </ul>
+      <div class="dl-text">${escapeHtml(g.text)}</div>
+    </li>`
+      )
+      .join("");
+  };
+
+  const monthPicker =
+    typeof survey.age === "number" && plan.deadlines.length
+      ? `<div class="month-picker no-print">
+          <label for="birth-month">Посчитать точнее? Укажите только месяц рождения — без дня и года.</label>
+          <select id="birth-month">
+            <option value="">Не указывать</option>
+            ${MONTHS.map((m, i) => `<option value="${i + 1}"${survey.birth_month === i + 1 ? " selected" : ""}>${m}</option>`).join("")}
+          </select>
+        </div>`
+      : "";
+
+  return `
+    <section class="plan-block plan-deadlines" id="plan-deadlines">
+      <h3>Сроки, которые нельзя пропустить</h3>
+      ${
+        limits.length
+          ? `<ul class="dl-list">${groupRows(limits)}</ul>`
+          : `<p class="muted-text">${typeof survey.age === "number" ? "По вашим ответам мер, которые скоро закончатся из-за возраста, нет." : "Возраст не указан, поэтому сроки по возрасту не посчитаны."}</p>`
+      }
+      ${monthPicker}
+      ${
+        starts.length
+          ? `<h4>Что стоит проверить позже</h4><ul class="dl-list">${groupRows(starts)}</ul>`
+          : ""
+      }
+      ${
+        cardNotes.length
+          ? `<details class="dl-notes"><summary>Что сказано о сроках в карточках мер (${cardNotes.length})</summary>
+              <ul>${cardNotes
+                .map((it) => `<li><strong>${escapeHtml(it.title)}.</strong> ${escapeHtml(it.deadline_note)}</li>`)
+                .join("")}</ul></details>`
+          : ""
+      }
+    </section>`;
+}
+
+function renderStep(step, idx, isFirstTodo) {
+  const done = stepDone(step);
+  const open = openStep === idx || (openStep === null && isFirstTodo);
+  const clarify = stepClarify(step);
+  const regNotes = [...new Set(step.items.map((it) => it.registration_note).filter(Boolean))];
+  return `
+    <li class="step${done ? " step-done" : ""}${open ? " step-open" : ""}${isFirstTodo ? " step-first" : ""}">
+      <div class="step-head">
+        <span class="step-num">${idx + 1}</span>
+        <button class="step-toggle" data-toggle-step="${idx}" aria-expanded="${open}">
+          ${isFirstTodo ? '<span class="step-flag">Сделайте первым</span>' : ""}
+          <span class="step-where">${escapeHtml(step.where)}</span>
+          <span class="step-meta">
+            ${step.items.length} ${pluralRu(step.items.length, "мера", "меры", "мер")},
+            ${step.needs_clarification ? "сначала уточните условия" : "по ответам подходит"}
+          </span>
+        </button>
+      </div>
+      <div class="step-body">
+        <div class="step-section">
+          <div class="step-label">С чего начать</div>
+          <p>${escapeHtml(step.first_action)}</p>
+        </div>
+        <div class="step-section">
+          <div class="step-label">О чём спросить</div>
+          <ul class="ask-list">
+            ${step.items
+              .map(
+                (it) => `
+                <li>
+                  <button class="link-btn" data-open-card="${escapeHtml(it.measure_id)}">${escapeHtml(it.title)}</button>
+                  <span class="badge ${it.match_level === "matched" ? "badge-match" : "badge-clarify"}">${it.match_level === "matched" ? "подходит по ответам" : "нужно уточнить"}</span>
+                </li>`
+              )
+              .join("")}
+          </ul>
+        </div>
+        ${
+          step.documents.length
+            ? `<div class="step-section">
+                <div class="step-label">Возьмите с собой</div>
+                <ul class="check-list">
+                  ${step.documents
+                    .map(
+                      (d) => `
+                      <li><label><input type="checkbox" data-doc="${escapeHtml(d)}"${planState.docs[d] ? " checked" : ""} /> <span>${escapeHtml(d)}</span></label></li>`
+                    )
+                    .join("")}
+                </ul>
+              </div>`
+            : ""
+        }
+        ${
+          clarify.length || regNotes.length
+            ? `<div class="step-section">
+                <div class="step-label">Уточните на месте</div>
+                <ul>${[...regNotes, ...clarify].map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>
+              </div>`
+            : ""
+        }
+        <div class="step-section">
+          <div class="step-label">Что можно сказать</div>
+          <p class="phrase">${escapeHtml(phraseFor(step))}</p>
+        </div>
+        <label class="done-toggle no-print"><input type="checkbox" data-done="${idx}"${done ? " checked" : ""} /> <span>Я здесь уже был(а)</span></label>
+      </div>
+    </li>`;
+}
+
+function renderAnswers() {
+  return `
+    <section class="plan-block plan-answers no-print" id="plan-answers">
+      <h3>Ваши ответы</h3>
+      <p class="muted-text">Можно изменить любой — план пересчитается.</p>
+      <ul class="answer-list">
+        ${STEPS.map(
+          (s) => `
+          <li>
+            <div><span class="answer-q">${escapeHtml(s.short)}</span><span class="answer-a${isSoft(s.key) ? " answer-soft" : ""}">${escapeHtml(formatAnswer(s.key, survey[s.key]))}</span></div>
+            <button class="link-btn" data-edit="${s.key}" aria-label="Изменить ответ: ${escapeHtml(s.short)}">Изменить</button>
+          </li>`
+        ).join("")}
+      </ul>
+      <button class="btn btn-sm btn-danger" data-action="reset">Стереть ответы и начать заново</button>
+    </section>`;
+}
+
+function renderPlan() {
+  const data = lastEval;
+  if (!data) return;
+  const plan = data.action_plan;
+  const steps = plan.steps;
+  const total = data.matched.length + data.needs_clarification.length;
+  const doneCount = steps.filter(stepDone).length;
+  const firstTodo = steps.findIndex((s) => !stepDone(s));
+  const softStep = firstSoftStep();
+  const today = new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+  let notices = "";
+  if (sharedNotice) {
+    notices += `<div class="alert alert-info no-print">Этот план открыт по ссылке. Ответы взяты из самой ссылки и на сервере не хранятся.</div>`;
+  }
+  (data.contradictions || []).forEach((c) => {
+    notices += `<div class="alert alert-danger"><strong>Ответы не сходятся.</strong> ${escapeHtml(c)}
+      <div class="no-print" style="margin-top:6px"><button class="link-btn" data-edit="study_status">Изменить ответ про учёбу</button> или <button class="link-btn" data-edit="employment_status">про работу</button></div></div>`;
+  });
+  if (data.region_notice) {
+    notices += `<div class="alert ${data.supported_region ? "alert-info" : "alert-warn"}">${escapeHtml(data.region_notice)}</div>`;
+  }
+  if (data.age_pilot_notice) notices += `<div class="alert alert-info">${escapeHtml(data.age_pilot_notice)}</div>`;
+  if (data.legal_basis_notice) notices += `<div class="alert alert-info">${escapeHtml(data.legal_basis_notice)}</div>`;
+  if (data.legal_hold_notice) notices += `<div class="alert alert-info">${escapeHtml(data.legal_hold_notice)}</div>`;
+  if (data.fallback_guidance) notices += `<div class="alert alert-warn">${escapeHtml(data.fallback_guidance)}</div>`;
+
+  const refine =
+    softStep && (plan.next_best_question || data.needs_clarification.length)
+      ? `<div class="refine no-print">
+          <div>
+            <strong>План можно сделать точнее.</strong>
+            На вопрос «${escapeHtml(softStep.question)}» пока нет ответа.
+            ${softStep.key === "status" ? "Если не знаете статус — спросите в органе опеки по месту жительства." : ""}
+          </div>
+          <button class="btn btn-sm" data-edit="${softStep.key}">Ответить</button>
+        </div>`
+      : "";
+
+  const summary = total
+    ? `${steps.length} ${pluralRu(steps.length, "место", "места", "мест")}, куда стоит обратиться${
+        data.matched.length
+          ? `. ${data.matched.length} ${pluralRu(data.matched.length, "мера подходит", "меры подходят", "мер подходят")} по ответам`
+          : ""
+      }${
+        data.needs_clarification.length ? `. ${data.needs_clarification.length} нужно уточнить` : ""
+      }.`
+    : "По вашим ответам подходящих мер в базе не нашлось.";
+
+  const nearest = plan.deadlines.find((d) => d.kind === "age_limit");
+  const nearestHtml = nearest
+    ? `<button class="next-deadline next-deadline-${nearest.urgency} no-print" data-action="goto-deadlines">
+        <span class="next-deadline-when">${escapeHtml(deadlineBadge(nearest))}</span>
+        <span class="next-deadline-what">Ближайший срок: ${escapeHtml(nearest.title)}</span>
+      </button>`
+    : "";
+
+  const a = data.audit;
+  navRoot().innerHTML = `
+    <div class="plan">
+      <div class="plan-head">
+        <div class="print-only print-title">Навигатор мер поддержки · фонд «Дети наши» · ${escapeHtml(today)}</div>
+        <h1>Ваш план</h1>
+        <p class="plan-summary">${escapeHtml(summary)}</p>
+        ${
+          total
+            ? `<div class="plan-actions no-print">
+                <button class="btn btn-primary" data-action="print">Распечатать или сохранить PDF</button>
+                <button class="btn" data-action="share-open">Показать наставнику</button>
+              </div>
+              <div class="share-box no-print" id="share-box" hidden>
+                <p><strong>Как показать план человеку, которому вы доверяете</strong></p>
+                <p class="muted-text">На сервер ничего не отправляется. В ссылке и файле — только ответы на ${STEPS.length} вопросов и сам план, без имени и документов.</p>
+                <div class="share-actions">
+                  <button class="btn btn-sm" data-action="copy-link">Скопировать ссылку на план</button>
+                  <button class="btn btn-sm" data-action="download">Скачать план файлом</button>
+                  ${navigator.share ? `<button class="btn btn-sm" data-action="native-share">Отправить…</button>` : ""}
+                </div>
+                <input type="text" id="share-link" readonly aria-label="Ссылка на план" />
+                <div class="share-status" id="share-status" role="status"></div>
+              </div>`
+            : ""
+        }
+        ${notices}
+        ${refine}
+        ${nearestHtml}
+      </div>
+
+      <div class="plan-main">
+        ${
+          steps.length
+            ? `<div class="plan-progress no-print">
+                <span>Сделано ${doneCount} из ${steps.length}</span>
+                <div class="progress"><div class="progress-fill" style="width:${Math.round((doneCount / steps.length) * 100)}%"></div></div>
+              </div>
+              <ol class="step-list">${steps.map((s, i) => renderStep(s, i, i === firstTodo)).join("")}</ol>`
+            : ""
+        }
+        <p class="plan-disclaimer">${escapeHtml(data.disclaimer)}</p>
+        ${
+          data.excluded && data.excluded.length
+            ? `<details class="audit-box no-print"><summary>Почему в плане нет других мер (${data.excluded.length})</summary>${data.excluded
+                .map((e) => `<div style="margin-top:6px"><strong>${escapeHtml(e.title)}</strong> — ${escapeHtml(e.reason)}</div>`)
+                .join("")}</details>`
+            : ""
+        }
+        <details class="audit-box no-print">
+          <summary>Как составлен план</summary>
+          <div style="margin-top:6px">
+            План собран по заранее записанным правилам, без нейросети. Дата проверки актуальности карточек: <strong>${escapeHtml(a.evaluation_date)}</strong>.
+          </div>
+          <div class="audit-grid">
+            <div class="stat-tile"><div class="stat-num">${a.total_in_db}</div><div class="stat-label">Всего в базе</div></div>
+            <div class="stat-tile"><div class="stat-num">${a.active_evaluated}</div><div class="stat-label">Актуальных проверено</div></div>
+            <div class="stat-tile"><div class="stat-num">${a.filtered_expired}</div><div class="stat-label">Скрыто просроченных</div></div>
+            <div class="stat-tile"><div class="stat-num">${a.filtered_draft + a.filtered_archived}</div><div class="stat-label">Скрыто черновиков/архива</div></div>
+            <div class="stat-tile"><div class="stat-num">${a.filtered_legal_hold}</div><div class="stat-label">Скрыто: изменился закон</div></div>
+          </div>
+        </details>
+      </div>
+
+      <aside class="plan-side">
+        ${total ? renderDeadlines(plan) : ""}
+        ${renderAnswers()}
+        <button class="link-btn no-print" id="btn-glossary-plan" data-action="glossary">Словарь: что значат слова из плана</button>
+      </aside>
     </div>
   `;
+}
+
+function shareLink() {
+  const answers = {};
+  [...STEPS.map((s) => s.key), "birth_month"].forEach((k) => {
+    if (survey[k] !== null && survey[k] !== undefined) answers[k] = survey[k];
+  });
+  const packed = btoa(unescape(encodeURIComponent(JSON.stringify(answers))))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  return `${location.origin}${location.pathname}#plan=${packed}`;
+}
+
+function readSharedSurvey() {
+  const m = location.hash.match(/^#plan=([A-Za-z0-9_-]+)$/);
+  if (!m) return null;
+  try {
+    const raw = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")))));
+    const clean = { ...DEFAULT_SURVEY };
+    Object.keys(DEFAULT_SURVEY).forEach((k) => {
+      const v = raw[k];
+      if (k === "age" || k === "birth_month") {
+        if (Number.isInteger(v) && v >= 0 && v <= 120) clean[k] = v;
+        else if (k === "age" && SOFT_VALUES.includes(v)) clean[k] = v;
+      } else if (typeof v === "string" && v.length <= 80) clean[k] = v;
+    });
+    return clean;
+  } catch {
+    return null;
+  }
+}
+
+function planToText(data) {
+  const plan = data.action_plan;
+  const lines = [];
+  lines.push("МОЙ ПЛАН: МЕРЫ ПОДДЕРЖКИ");
+  lines.push(`Составлен ${new Date().toLocaleDateString("ru-RU")} в навигаторе фонда «Дети наши».`);
+  lines.push(data.disclaimer, "");
+  (data.contradictions || []).forEach((c) => lines.push(`ВНИМАНИЕ: ${c}`, ""));
+  if (data.region_notice) lines.push(data.region_notice, "");
+  const limits = plan.deadlines.filter((d) => d.kind === "age_limit");
+  const starts = plan.deadlines.filter((d) => d.kind === "age_start");
+  if (limits.length) {
+    lines.push("СРОКИ, КОТОРЫЕ НЕЛЬЗЯ ПРОПУСТИТЬ");
+    limits.forEach((d) => lines.push(`- ${d.title}. ${d.text}`));
+    lines.push("");
+  }
+  plan.steps.forEach((s, i) => {
+    lines.push(`ШАГ ${i + 1}. ${s.where.toUpperCase()}${s.needs_clarification ? " (сначала уточните условия)" : ""}`);
+    lines.push(`С чего начать: ${s.first_action}`);
+    lines.push("О чём спросить:");
+    s.items.forEach((it) => {
+      lines.push(`  - ${it.title} (${it.match_level === "matched" ? "подходит по ответам" : "нужно уточнить"})`);
+      if (it.deadline_note) lines.push(`    Сроки: ${it.deadline_note}`);
+    });
+    if (s.documents.length) {
+      lines.push("Возьмите с собой:");
+      s.documents.forEach((d) => lines.push(`  [ ] ${d}`));
+    }
+    const clarify = stepClarify(s);
+    if (clarify.length) {
+      lines.push("Уточните на месте:");
+      clarify.forEach((c) => lines.push(`  - ${c}`));
+    }
+    lines.push(`Что можно сказать: ${phraseFor(s)}`, "");
+  });
+  if (starts.length) {
+    lines.push("ЧТО СТОИТ ПРОВЕРИТЬ ПОЗЖЕ");
+    starts.forEach((d) => lines.push(`- ${d.title}. ${d.text}`));
+    lines.push("");
+  }
+  lines.push("ОТВЕТЫ, ПО КОТОРЫМ СОСТАВЛЕН ПЛАН");
+  STEPS.forEach((s) => lines.push(`- ${s.short}: ${formatAnswer(s.key, survey[s.key])}`));
+  return lines.join("\n");
+}
+
+function setShareStatus(text) {
+  const el = document.getElementById("share-status");
+  if (el) el.textContent = text;
+}
+
+async function copyShareLink() {
+  const link = shareLink();
+  const input = document.getElementById("share-link");
+  input.value = link;
+  try {
+    await navigator.clipboard.writeText(link);
+    setShareStatus("Ссылка скопирована. Отправляйте её только тому, кому доверяете: по ней видны ваши ответы.");
+  } catch {
+    input.focus();
+    input.select();
+    setShareStatus("Скопируйте ссылку из поля выше. Отправляйте её только тому, кому доверяете.");
+  }
+  trackEvent("plan_shared");
+}
+
+function downloadPlan() {
+  const blob = new Blob([planToText(lastEval)], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "moy-plan-podderzhki.txt";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setShareStatus("Файл сохранён на это устройство. Его можно открыть без интернета.");
+  trackEvent("plan_saved");
+}
+
+function resetSurvey() {
+  survey = { ...DEFAULT_SURVEY };
+  planState = { done: {}, docs: {} };
+  sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(PLAN_KEY);
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  currentStep = 0;
+  editing = false;
+  sharedNotice = false;
+  lastEval = null;
+  goTo("intro");
+}
+
+navRoot().addEventListener("click", (e) => {
+  const el = e.target.closest("button");
+  if (!el) return;
+  const step = STEPS[currentStep];
+
+  if (el.dataset.val !== undefined) return applyAnswer(step.key, el.dataset.val);
+  if (el.dataset.age !== undefined) return applyAnswer("age", Number(el.dataset.age));
+  if (el.dataset.edit) return editAnswer(el.dataset.edit);
+  if (el.dataset.openCard) {
+    const found = lastEval && allItems(lastEval).find((x) => x.measure.id === el.dataset.openCard);
+    if (found) openCardModal(found);
+    return;
+  }
+  if (el.dataset.toggleStep !== undefined) {
+    const idx = Number(el.dataset.toggleStep);
+    const isOpen = el.getAttribute("aria-expanded") === "true";
+    openStep = isOpen ? -1 : idx;
+    return renderPlan();
+  }
+
+  switch (el.dataset.action) {
+    case "start":
+      currentStep = Math.max(0, STEPS.findIndex((s) => !isAnswered(s.key)));
+      return goTo("question");
+    case "explain":
+      explainOpen = !explainOpen;
+      return renderQuestion();
+    case "back":
+      if (editing) return showPlan();
+      if (currentStep === 0) return goTo("intro");
+      currentStep -= 1;
+      return goTo("question");
+    case "next":
+      if (currentStep < STEPS.length - 1) {
+        currentStep += 1;
+        return goTo("question");
+      }
+      return showPlan();
+    case "age-submit": {
+      const v = parseInt(document.getElementById("age-input").value, 10);
+      if (Number.isNaN(v) || v < 14 || v > 99) return document.getElementById("age-input").focus();
+      return applyAnswer("age", v);
+    }
+    case "retry":
+      return showPlan();
+    case "goto-deadlines":
+      document.getElementById("plan-deadlines").scrollIntoView({ block: "start" });
+      break;
+    case "print":
+      trackEvent("plan_printed");
+      return window.print();
+    case "share-open": {
+      const box = document.getElementById("share-box");
+      box.hidden = !box.hidden;
+      if (!box.hidden) document.getElementById("share-link").value = shareLink();
+      return;
+    }
+    case "copy-link":
+      return copyShareLink();
+    case "download":
+      return downloadPlan();
+    case "native-share":
+      trackEvent("plan_shared");
+      return navigator.share({ title: "Мой план: меры поддержки", text: planToText(lastEval) }).catch(() => {});
+    case "glossary":
+      return document.getElementById("modal-glossary").classList.add("open");
+    case "reset":
+      return resetSurvey();
+    default:
+  }
+});
+
+navRoot().addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.id === "birth-month") {
+    survey.birth_month = el.value ? Number(el.value) : null;
+    saveSurvey();
+    evaluateSurvey();
+  } else if (el.dataset.doc !== undefined) {
+    planState.docs[el.dataset.doc] = el.checked;
+    savePlanState();
+    navRoot()
+      .querySelectorAll("input[data-doc]")
+      .forEach((box) => {
+        if (box.dataset.doc === el.dataset.doc) box.checked = el.checked;
+      });
+  } else if (el.dataset.done !== undefined) {
+    const step = lastEval.action_plan.steps[Number(el.dataset.done)];
+    planState.done[step.where] = el.checked;
+    savePlanState();
+    if (el.checked) trackEvent("plan_step_done");
+    openStep = null;
+    renderPlan();
+  }
+});
+
+navRoot().addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "age-input") {
+    e.preventDefault();
+    navRoot().querySelector('[data-action="age-submit"]').click();
+  }
+});
+
+function formatLegalRefs(refs) {
+  return (refs || []).map((r) => [r.act_id, r.article, r.clause].filter(Boolean).join("/")).join(", ");
+}
+
+function parseLegalRefs(text) {
+  return text
+    .split(",")
+    .map((part) => part.trim().split("/").map((x) => x.trim()))
+    .filter((p) => p[0] && p[1])
+    .map(([act_id, article, clause]) => ({ act_id, article, clause: clause || null }));
+}
+
+// Юридический блок карточки. Показывает только то, что сервер собрал из сверенных привязок
+// (item.legal_basis); текст, введённый редактором, сюда не попадает.
+function renderLegalCitation(c) {
+  const where = [c.article ? `статья ${c.article}` : "", c.clause ? `пункт (часть) ${c.clause}` : ""].filter(Boolean).join(", ");
+  const verified = c.status === "verified";
+  return `<li class="legal-citation" data-legal-status="${escapeHtml(c.status)}">
+    <cite><a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.act_title)}${where ? ", " + escapeHtml(where) : ""}</a></cite>
+    ${c.heading ? `<p class="legal-citation-heading">${escapeHtml(c.heading)}</p>` : ""}
+    ${c.quote ? `<blockquote class="legal-citation-quote" cite="${escapeHtml(c.url)}">«${escapeHtml(c.quote)}${c.quote_truncated ? "…" : ""}»</blockquote>` : ""}
+    <p class="legal-citation-meta"><small>${
+      verified
+        ? `Редакция от <time>${escapeHtml(c.edition || "—")}</time>; текст сверен с порталом <time>${escapeHtml(c.text_fetched_at || "—")}</time>.`
+        : "<strong>Не подтверждено:</strong> текст нормы автоматически не сверяется."
+    }${c.note ? " " + escapeHtml(c.note) : ""}</small></p>
+  </li>`;
+}
+
+function renderLegalBasis(item) {
+  return `<section class="detail-block legal-basis" aria-label="Правовое основание">
+    <h4>На чём основано (официальный текст закона)</h4>
+    <ul class="legal-basis-list">${(item.legal_basis || []).map(renderLegalCitation).join("")}</ul>
+    <p class="legal-basis-disclaimer"><small>Ссылки и цитаты взяты из официального текста на pravo.gov.ru автоматически.
+      Пересказ условий в карточке составлен редакцией и юристом не проверялся — при расхождении верен текст закона.</small></p>
+  </section>`;
 }
 
 function openCardModal(item) {
@@ -551,6 +1105,8 @@ function openCardModal(item) {
         : ""
     }
 
+    ${renderLegalBasis(item)}
+
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
       <a class="btn btn-primary" href="${escapeHtml(m.official_source.url)}" target="_blank" rel="noopener noreferrer" id="btn-official-link">
         Открыть официальный источник ↗
@@ -612,14 +1168,16 @@ function openCardModal(item) {
 // --- Demo Presets ---
 function applyPreset(data) {
   survey = { ...DEFAULT_SURVEY, ...data };
+  planState = { done: {}, docs: {} };
   saveSurvey();
-  currentStep = STEPS.length;
-  renderChat();
-  evaluateSurvey();
+  savePlanState();
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  sharedNotice = false;
+  showPlan();
 }
 
-document.getElementById("preset-artem").addEventListener("click", () =>
-  applyPreset({
+const PRESETS = {
+  "preset-artem": {
     region: "Смоленская область",
     registration_region: "Смоленская область",
     age: 19,
@@ -627,11 +1185,8 @@ document.getElementById("preset-artem").addEventListener("click", () =>
     study_status: "full_time_budget",
     employment_status: "employed",
     housing_status: "no_housing",
-  })
-);
-
-document.getElementById("preset-maria").addEventListener("click", () =>
-  applyPreset({
+  },
+  "preset-maria": {
     region: "Москва",
     registration_region: "Смоленская область",
     age: 21,
@@ -639,11 +1194,8 @@ document.getElementById("preset-maria").addEventListener("click", () =>
     study_status: "not_studying",
     employment_status: "seeking_first_job",
     housing_status: "renting",
-  })
-);
-
-document.getElementById("preset-daniil").addEventListener("click", () =>
-  applyPreset({
+  },
+  "preset-daniil": {
     region: "Новосибирская область",
     registration_region: "Новосибирская область",
     age: 20,
@@ -651,11 +1203,8 @@ document.getElementById("preset-daniil").addEventListener("click", () =>
     study_status: "full_time_budget",
     employment_status: "skip",
     housing_status: "no_housing",
-  })
-);
-
-document.getElementById("preset-conflict").addEventListener("click", () =>
-  applyPreset({
+  },
+  "preset-conflict": {
     region: "Смоленская область",
     registration_region: "Смоленская область",
     age: 20,
@@ -663,21 +1212,14 @@ document.getElementById("preset-conflict").addEventListener("click", () =>
     study_status: "full_time_budget",
     employment_status: "seeking_first_job",
     housing_status: "no_housing",
-  })
-);
+  },
+};
 
-document.getElementById("btn-reset-chat").addEventListener("click", () => {
-  survey = { ...DEFAULT_SURVEY };
-  sessionStorage.removeItem(SESSION_KEY);
-  currentStep = 0;
-  lastEval = null;
-  renderChat();
-  document.getElementById("results-content").innerHTML = `
-    <div class="alert alert-neutral">
-      Анкета очищена. Ответьте на вопросы слева или выберите демо-профиль выше.
-    </div>
-  `;
+Object.entries(PRESETS).forEach(([id, data]) => {
+  document.getElementById(id).addEventListener("click", () => applyPreset(data));
 });
+
+document.getElementById("btn-reset-chat").addEventListener("click", resetSurvey);
 
 // --- Editor Cabinet ---
 async function editorFetch(url, options = {}) {
@@ -966,6 +1508,7 @@ function openEditorForm(mode, item = null) {
   document.getElementById("ef-amount").value = item ? item.amount_or_calc : "";
   document.getElementById("ef-source-title").value = item ? item.official_source.title : "";
   document.getElementById("ef-source-url").value = item ? item.official_source.url : "https://";
+  document.getElementById("ef-legal-refs").value = formatLegalRefs(item ? item.legal_refs : []);
   document.getElementById("ef-verified").value = item ? item.verified_at || "" : new Date().toISOString().slice(0, 10);
   document.getElementById("ef-next-review").value = item ? item.next_review_at || "" : "2027-06-01";
   document.getElementById("ef-editor").value = item ? item.editor : "Эксперт фонда";
@@ -1003,6 +1546,7 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
       title: document.getElementById("ef-source-title").value.trim(),
       url: document.getElementById("ef-source-url").value.trim(),
     },
+    legal_refs: parseLegalRefs(document.getElementById("ef-legal-refs").value),
     verified_at: document.getElementById("ef-verified").value || null,
     next_review_at: document.getElementById("ef-next-review").value || null,
     editor: document.getElementById("ef-editor").value.trim(),
@@ -1101,11 +1645,20 @@ document.getElementById("btn-run-tests").addEventListener("click", async () => {
     .join("");
 });
 
+window.addEventListener("beforeprint", () => {
+  navRoot().querySelectorAll(".dl-notes").forEach((d) => (d.open = true));
+});
+
 // Init
 trackEvent("session_started");
-renderChat();
-if (survey.region !== null) {
-  currentStep = STEPS.length;
-  renderChat();
-  evaluateSurvey();
+const sharedSurvey = readSharedSurvey();
+if (sharedSurvey) {
+  survey = sharedSurvey;
+  saveSurvey();
+  sharedNotice = true;
+}
+if (surveyComplete()) {
+  showPlan();
+} else {
+  render();
 }

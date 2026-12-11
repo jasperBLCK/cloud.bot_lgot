@@ -13,13 +13,12 @@ H = {"X-Editor-Token": TOKEN}
 
 
 def make_client(**overrides):
-    settings = replace(
-        load_settings(),
-        app_env="production",
-        database_url="sqlite://",
-        editor_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest(),
+    settings = replace(load_settings(), **{
+        "app_env": "production",
+        "database_url": "sqlite://",
+        "editor_token_sha256": hashlib.sha256(TOKEN.encode()).hexdigest(),
         **overrides,
-    )
+    })
     portal = FakePortal()
     return TestClient(create_app(settings, legal_fetcher=portal)), portal
 
@@ -236,15 +235,15 @@ def test_migrations_upgrade_legacy_database_and_match_models(tmp_path):
 
     url = f"sqlite:///{tmp_path / 'legacy.db'}"
     legacy = create_engine(url)
-    db.metadata.create_all(legacy, tables=[t for t in db.metadata.sorted_tables if t.name != "staff"])
+    db.metadata.create_all(legacy, tables=[t for t in db.metadata.sorted_tables if t.name not in ("staff", "demand_counters")])
     with legacy.begin() as conn:
         conn.execute(text("INSERT INTO event_counters (day, event, card_id, count) VALUES ('2026-12-01', 'x', '', 7)"))
     legacy.dispose()
 
     engine = db.make_engine(url)
     with engine.connect() as conn:
-        assert "staff" in inspect(conn).get_table_names()
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+        assert {"staff", "demand_counters"} <= set(inspect(conn).get_table_names())
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0005"
         assert conn.execute(text("SELECT count FROM event_counters")).scalar() == 7
         # модели и миграции не расходятся
         assert compare_metadata(MigrationContext.configure(conn), db.metadata) == []

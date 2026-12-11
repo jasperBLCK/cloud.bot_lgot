@@ -15,13 +15,15 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable, Optional
 
 import httpx
-from sqlalchemy import desc, insert, select
+from sqlalchemy import desc, func, insert, select
 from sqlalchemy.engine import Engine
 
 from app import db
+from app.config import DATA_DIR
 
 IPS_URL = "http://ips.pravo.gov.ru/api/ips/legislation/document?baseid=None&hash={hash}"
 
@@ -35,6 +37,7 @@ class LegalAct:
     # публикацией законов, вносящих в них изменения (publication.pravo.gov.ru).
     pub_block: str = ""
     pub_name: str = ""
+    number: str = ""  # номер акта, как его пишут в тексте: «159-ФЗ», «89-з»
 
     @property
     def tracks_amendments(self) -> bool:
@@ -55,16 +58,19 @@ ACTS: dict[str, LegalAct] = {
             "Федеральный закон от 21.12.1996 № 159-ФЗ «О дополнительных гарантиях по социальной поддержке "
             "детей-сирот и детей, оставшихся без попечения родителей»",
             "c840b6e32d0f8f5dd2f946c606aa4424a7eee6e7fc6ad7a9ed7c0ff93127c5e6",
+            number="159-ФЗ",
         ),
         LegalAct(
             "565-FZ",
             "Федеральный закон от 12.12.2023 № 565-ФЗ «О занятости населения в Российской Федерации»",
             "7bb0fed0c0bef53b2e7195af8940935397d9b15124b536944e24727ae8d69986",
+            number="565-ФЗ",
         ),
         LegalAct(
             "324-FZ",
             "Федеральный закон от 21.11.2011 № 324-ФЗ «О бесплатной юридической помощи в Российской Федерации»",
             "b8413138fe06a0395cf7799b1521c3e122b48c39a023abc0cebfc1cbeb842926",
+            number="324-ФЗ",
         ),
         LegalAct(
             "SMOL-89-Z",
@@ -72,6 +78,7 @@ ACTS: dict[str, LegalAct] = {
             "поддержке и установлении дополнительных видов социальной поддержки детей-сирот и детей, оставшихся "
             "без попечения родителей, на территории Смоленской области»",
             pub_block="region67",
+            number="89-з",
             pub_name="Об обеспечении дополнительных гарантий по социальной поддержке и установлении "
                      "дополнительных видов социальной поддержки детей-сирот",
         ),
@@ -199,11 +206,56 @@ def http_fetcher(timeout: float = 30.0) -> Fetcher:
     return _fetch
 
 
+SEED_SNAPSHOTS = DATA_DIR / "legal_snapshots.json"
+
+
 class LegalWatch:
-    def __init__(self, engine: Engine, store, fetcher: Optional[Fetcher] = None):
+    def __init__(self, engine: Engine, store, fetcher: Optional[Fetcher] = None,
+                 seed_snapshots: Path = SEED_SNAPSHOTS):
         self._engine = engine
         self._store = store
         self._fetcher = fetcher or http_fetcher()
+        self._load_seed_snapshots(seed_snapshots)
+
+    def _load_seed_snapshots(self, path: Path) -> None:
+        """Официальные тексты статей, по которым сверены начальные карточки.
+
+        Нужны, чтобы цитата и заголовок статьи были доступны до первой сверки с порталом.
+        Запись принимается, только если отпечаток текста совпадает с заявленным.
+        """
+        if not path.exists():
+            return
+        with self._engine.begin() as conn:
+            if conn.execute(select(func.count()).select_from(db.legal_articles)).scalar_one():
+                return
+            for item in json.loads(path.read_text(encoding="utf-8")):
+                if fingerprint(item["text"]) != item["fingerprint"]:
+                    continue
+                conn.execute(insert(db.legal_articles).values(
+                    act_id=item["act_id"], article=item["article"], edition=item["edition"],
+                    fingerprint=item["fingerprint"], text=item["text"],
+                    fetched_at=datetime.fromisoformat(item["fetched_at"]),
+                ))
+
+    def snapshot(self, act_id: str, article: str, fp: str):
+        """Сохранённый официальный текст статьи с данным отпечатком."""
+        return self._last_snapshot(act_id, article, fp)
+
+    def export_snapshots(self, path: Path = SEED_SNAPSHOTS) -> int:
+        """Сохраняет тексты, на которые ссылаются карточки (для data/legal_snapshots.json)."""
+        items, seen = [], set()
+        for card in self._store.list_all():
+            for ref in card.legal_refs:
+                key = (ref.act_id, ref.article, ref.checked_fingerprint)
+                row = self._last_snapshot(*key) if ref.checked_fingerprint and ref.article != WHOLE_ACT else None
+                if row and key not in seen:
+                    seen.add(key)
+                    items.append({"act_id": row["act_id"], "article": row["article"], "edition": row["edition"],
+                                  "fingerprint": row["fingerprint"], "fetched_at": row["fetched_at"].isoformat(),
+                                  "text": row["text"]})
+        items.sort(key=lambda i: (i["act_id"], i["article"]))
+        path.write_text(json.dumps(items, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        return len(items)
 
     def _last_snapshot(self, act_id: str, article: str, fp: Optional[str] = None):
         q = select(db.legal_articles).where(

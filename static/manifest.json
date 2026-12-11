@@ -4,7 +4,7 @@
   "description": "Понятный цифровой помощник по льготам и выплатам для выпускников 18–23 лет",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f6fa",
-  "theme_color": "#0d5bd7",
+  "background_color": "#ffffff",
+  "theme_color": "#15755a",
   "lang": "ru"
 }

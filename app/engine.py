@@ -2,16 +2,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Optional
+from typing import Callable, Optional
 
+from app.citations import derived_source, has_displayable_ref, publication_problems
 from app.models import (
     ActionPlan,
     AuditTrace,
     EvaluatedMeasure,
     EvaluationResponse,
     ExcludedMeasure,
+    LegalCitation,
     Measure,
+    PlanDeadline,
     PlanStep,
+    PlanStepItem,
     SurveyInput,
 )
 
@@ -94,13 +98,18 @@ def evaluate_measures(
     survey: SurveyInput,
     today: Optional[date] = None,
     ruleset_version: str = "",
+    legal_basis: Optional[Callable[[Measure], list[LegalCitation]]] = None,
 ) -> EvaluationResponse:
+    """`legal_basis` собирает для карточки ссылки на нормы из привязок и сохранённых официальных
+    текстов. Карточка, для которой он ничего не вернул, пользователю не показывается."""
     eval_date = today or date.today()
+    basis_by_id: dict[str, list[LegalCitation]] = {}
 
     filtered_draft = 0
     filtered_archived = 0
     filtered_expired = 0
     filtered_legal_hold = 0
+    filtered_unconfirmed_legal = 0
     active_measures: list[Measure] = []
 
     for m in measures:
@@ -117,6 +126,16 @@ def evaluate_measures(
             # Закон, на который ссылается карточка, изменился — до проверки редактором не показываем.
             filtered_legal_hold += 1
             continue
+        if publication_problems(m) or not has_displayable_ref(m):
+            # Ссылку на норму нечем подтвердить (нет привязки, она не сверена или в тексте
+            # упомянута статья вне привязок) — такую карточку пользователю не показываем.
+            filtered_unconfirmed_legal += 1
+            continue
+        if legal_basis is not None:
+            basis_by_id[m.id] = legal_basis(m)
+            if not basis_by_id[m.id]:
+                filtered_unconfirmed_legal += 1
+                continue
         active_measures.append(m)
 
     residence_region = None if _is_unknown(survey.region) else survey.region
@@ -164,13 +183,26 @@ def evaluate_measures(
     excluded: list[ExcludedMeasure] = []
     unknown_fields: dict[str, int] = {}
 
+    upcoming: list[tuple[Measure, bool]] = []
+
     for m in sorted(active_measures, key=lambda x: (-x.priority, x.id)):
         verdict = _evaluate_one(m, survey, residence_region, reg_region, unknown_fields)
         if verdict.reject_reason:
             excluded.append(ExcludedMeasure(id=m.id, title=m.title, reason=verdict.reject_reason))
+            # Мера отсечена только из-за того, что возраст ещё не наступил? Тогда это будущий шаг плана.
+            if survey.age is not None and m.rules.age_min is not None and survey.age < m.rules.age_min:
+                probe = _evaluate_one(
+                    m, survey.model_copy(update={"age": m.rules.age_min}), residence_region, reg_region, {}
+                )
+                if not probe.reject_reason:
+                    upcoming.append((m, bool(probe.clarify)))
             continue
+        basis = basis_by_id.get(m.id, [])
+        source = derived_source(basis)
         item = EvaluatedMeasure(
-            measure=m,
+            # Источник в выдаче собран из привязки к закону, а не из текста, введённого редактором.
+            measure=m.model_copy(update={"official_source": source}) if source else m,
+            legal_basis=basis,
             match_level="needs_clarification" if verdict.clarify else "matched",
             reasons=verdict.reasons,
             missing_or_clarify=verdict.clarify,
@@ -198,6 +230,13 @@ def evaluate_measures(
             "и мы перепроверяем условия. Загляните позже или уточните в органе опеки."
         )
 
+    legal_basis_notice: Optional[str] = None
+    if filtered_unconfirmed_legal:
+        legal_basis_notice = (
+            f"Часть мер ({filtered_unconfirmed_legal}) не показана: ссылку на закон в них пока не удалось "
+            "подтвердить по официальному тексту. Уточните доступные меры в органе опеки или соцзащите."
+        )
+
     audit = AuditTrace(
         total_in_db=len(measures),
         active_evaluated=len(active_measures),
@@ -205,6 +244,7 @@ def evaluate_measures(
         filtered_archived=filtered_archived,
         filtered_expired=filtered_expired,
         filtered_legal_hold=filtered_legal_hold,
+        filtered_unconfirmed_legal=filtered_unconfirmed_legal,
         ruleset_version=ruleset_version,
         supported_regions=SUPPORTED_REGIONS,
         evaluation_date=eval_date.isoformat(),
@@ -220,8 +260,11 @@ def evaluate_measures(
         needs_clarification=needs_clarification,
         fallback_guidance=fallback_guidance,
         legal_hold_notice=legal_hold_notice,
+        legal_basis_notice=legal_basis_notice,
         excluded=excluded,
-        action_plan=build_action_plan(matched, needs_clarification, unknown_fields),
+        action_plan=build_action_plan(
+            matched, needs_clarification, unknown_fields, survey=survey, today=eval_date, upcoming=upcoming
+        ),
         audit=audit,
     )
 
@@ -351,10 +394,114 @@ def _evaluate_one(
     return v
 
 
+def _plural(n: int, one: str, few: str, many: str) -> str:
+    if 11 <= n % 100 <= 14:
+        return many
+    if n % 10 == 1:
+        return one
+    if 2 <= n % 10 <= 4:
+        return few
+    return many
+
+
+def _months_text(n: int) -> str:
+    return f"{n} {_plural(n, 'месяц', 'месяца', 'месяцев')}"
+
+
+def _years_genitive(n: int) -> str:
+    return f"{n} {_plural(n, 'года', 'лет', 'лет')}"
+
+
+def _months_until_birthday(
+    age: int, target_age: int, birth_month: Optional[int], today: date
+) -> tuple[int, int, bool]:
+    """Сколько месяцев до дня рождения target_age: (минимум, максимум, известно ли точно).
+
+    Знаем только полные годы и, если человек захотел, месяц рождения. Без месяца честно отдаём интервал.
+    """
+    years = target_age - age
+    if birth_month is not None:
+        ahead = (birth_month - today.month) % 12
+        if ahead:  # день рождения в текущем месяце мог уже пройти — тогда считаем интервалом
+            months = ahead + 12 * (years - 1)
+            return months, months, True
+    return 12 * (years - 1), 12 * years, False
+
+
+def _time_left_phrase(months_min: int, months_max: int, exact: bool) -> str:
+    if exact:
+        return f"примерно {_months_text(months_min)}"
+    if months_min == 0:
+        return f"меньше {months_max} месяцев"
+    return f"от {_years_genitive(months_min // 12)} до {_years_genitive(months_max // 12)}"
+
+
+def build_deadlines(
+    items: list[EvaluatedMeasure],
+    upcoming: list[tuple[Measure, bool]],
+    survey: SurveyInput,
+    today: date,
+) -> list[PlanDeadline]:
+    """Сроки, зависящие от возраста. Берутся только из правил карточки: age_max и age_min."""
+    age = survey.age
+    if age is None:
+        return []
+    out: list[PlanDeadline] = []
+    for item in items:
+        m = item.measure
+        limit = m.rules.age_max
+        if limit is None or limit >= 99 or age > limit:
+            continue
+        retained_note = (
+            " Если право появилось раньше (например, вы уже учитесь), оно может сохраняться и дальше — уточните при обращении."
+            if m.rules.retained_after_age_max
+            else ""
+        )
+        if age == limit:
+            out.append(PlanDeadline(
+                measure_id=m.id, title=m.title, where=m.where_to_apply, kind="age_limit", boundary_age=limit,
+                urgency="now", months_min=0, months_max=0, retained=m.rules.retained_after_age_max,
+                needs_clarification=item.match_level != "matched",
+                text=(
+                    f"Вам уже {limit} — это возрастная граница меры. Обратитесь как можно скорее "
+                    f"и спросите, действует ли право сейчас.{retained_note}"
+                ),
+            ))
+            continue
+        lo, hi, exact = _months_until_birthday(age, limit, survey.birth_month, today)
+        out.append(PlanDeadline(
+            measure_id=m.id, title=m.title, where=m.where_to_apply, kind="age_limit", boundary_age=limit,
+            urgency="soon" if hi <= 12 else "later", months_min=lo, months_max=hi, exact=exact,
+            retained=m.rules.retained_after_age_max, needs_clarification=item.match_level != "matched",
+            text=(
+                f"Мера рассчитана на возраст до {limit} лет. До вашего {limit}-летия — "
+                f"{_time_left_phrase(lo, hi, exact)}. Лучше обратиться до этого.{retained_note}"
+            ),
+        ))
+    for m, needs_clarify in upcoming:
+        start = m.rules.age_min
+        lo, hi, exact = _months_until_birthday(age, start, survey.birth_month, today)
+        out.append(PlanDeadline(
+            measure_id=m.id, title=m.title, where=m.where_to_apply, kind="age_start", boundary_age=start,
+            urgency="soon" if hi <= 12 else "later", months_min=lo, months_max=hi, exact=exact,
+            needs_clarification=needs_clarify,
+            text=(
+                f"Сейчас по возрасту не подходит, но с {start} лет эту меру стоит проверить. "
+                f"До вашего {start}-летия — {_time_left_phrase(lo, hi, exact)}."
+            ),
+        ))
+    order = {"now": 0, "soon": 1, "later": 2}
+    out.sort(key=lambda d: (d.kind != "age_limit", order[d.urgency], d.months_max))
+    return out
+
+
 def build_action_plan(
     matched: list[EvaluatedMeasure],
     needs_clarification: list[EvaluatedMeasure],
     unknown_fields: dict[str, int],
+    survey: Optional[SurveyInput] = None,
+    today: Optional[date] = None,
+    upcoming: Optional[list[tuple[Measure, bool]]] = None,
 ) -> ActionPlan:
     """Группирует меры по месту обращения: один визит — несколько мер, общий список документов."""
     steps: dict[str, PlanStep] = {}
@@ -372,6 +519,15 @@ def build_action_plan(
                 needs_clarification=True,
             )
         step.measures.append(m.title)
+        step.items.append(PlanStepItem(
+            measure_id=m.id,
+            title=m.title,
+            match_level=item.match_level,
+            actions=list(m.how_to_apply),
+            clarify=list(item.missing_or_clarify),
+            deadline_note=m.deadlines,
+            registration_note=item.registration_note,
+        ))
         if item.match_level == "matched":
             step.needs_clarification = False
         for doc in m.documents:
@@ -384,4 +540,9 @@ def build_action_plan(
     if unknown_fields:
         top = max(unknown_fields.items(), key=lambda kv: kv[1])[0]
         next_q = QUESTION_BY_FIELD.get(top)
-    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=next_q)
+    deadlines = (
+        build_deadlines([*matched, *needs_clarification], upcoming or [], survey, today or date.today())
+        if survey is not None
+        else []
+    )
+    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=next_q, deadlines=deadlines)
