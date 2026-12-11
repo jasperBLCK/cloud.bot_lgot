@@ -133,7 +133,7 @@
       const why = m.report_reasons.length ? `: ${esc(m.report_reasons[0].label)}` : "";
       const reasons = [["law_changed", "изменился закон"], ["review_overdue", "просрочена проверка"]]
         .filter(([key]) => m.lost_reasons[key] !== 0).map(([key, label]) => `${label}: ${num(m.lost_reasons[key])}`);
-      const lost = m.lost === 0 ? "—" : `${num(m.lost)}${reasons.length ? ` (${reasons.join("; ")})` : ""}`;
+      const lost = m.lost === 0 ? "—" : `${num(m.lost)}${m.lost !== null && reasons.length ? ` (${reasons.join("; ")})` : ""}`;
       return `<tr><th scope="row">${esc(m.title)}${m.hidden_now ? " <em>(сейчас скрыта)</em>" : ""}</th>
         <td class="num">${num(m.matched)}</td>
         <td class="num">${num(m.clarify)} · ${pct(m.clarify_share)}</td>

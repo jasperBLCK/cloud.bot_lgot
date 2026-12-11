@@ -444,7 +444,9 @@ def build_report(rows: list[Row], measures: list[Measure], days: int, today: dat
         views = one(g("card", c, "viewed"), k)
         causes = sorted(({"field": f, "label": CAUSE_LABELS[f], "n": n}
                          for f, n in cause_by_card[c].items() if n), key=lambda x: -x["n"])
-        lost_reasons = mask({r: g("lost", c, r) for r in LOST_REASONS}, k)
+        # Если сумма по карточке скрыта (в том числе ради чужой редкой ячейки), разбивка её выдать не должна.
+        lost_reasons = (dict.fromkeys(LOST_REASONS) if lost_by_card[c] is None
+                        else mask({r: g("lost", c, r) for r in LOST_REASONS}, k))
         visible = bool(m and m.status == "published" and m.legal_state == "ok" and not is_expired(m, today))
         row = {
             "id": c, "title": m.title if m else c, "scope": m.scope if m else None,

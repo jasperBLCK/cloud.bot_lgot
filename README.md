@@ -93,7 +93,7 @@
 ```bash
 pip install -r requirements.txt
 python -m uvicorn app.main:app --port 8000      # SQLite, демо-режим, PIN редактора detinashi2026
-python -m pytest -q                              # 62 теста
+python -m pytest -q                              # 63 теста
 python -m app.sync                               # разовая сверка с pravo.gov.ru
 ```
 
