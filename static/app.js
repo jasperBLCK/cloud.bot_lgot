@@ -272,6 +272,14 @@ function navRoot() {
   return document.getElementById("nav-root");
 }
 
+// Оформление: фон светлеет по мере прохождения анкеты, вопросы сменяются с учётом направления
+let lastQuestionStep = null;
+let planEnter = false;
+
+function setDawn(value) {
+  document.documentElement.style.setProperty("--dawn", String(value));
+}
+
 function render() {
   if (view === "question") renderQuestion();
   else if (view === "plan") renderPlan();
@@ -287,14 +295,23 @@ function goTo(nextView, { scroll = true } = {}) {
 
 function renderIntro() {
   const started = STEPS.some((s) => isAnswered(s.key));
+  lastQuestionStep = null;
+  setDawn(0);
   navRoot().innerHTML = `
     <div class="intro">
-      <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
-      <p class="intro-lead">
-        ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
-      </p>
-      <button class="btn btn-primary btn-lg" data-action="start">${started ? "Продолжить" : "Начать"}</button>
-      <p class="intro-time">Займёт около двух минут</p>
+      <div class="intro-stage">
+        <div class="shot intro-shot" data-photo="hero" aria-hidden="true"><div class="shot-img"></div></div>
+        <div class="intro-copy">
+          <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
+          <p class="intro-lead">
+            ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
+          </p>
+          <div class="intro-cta">
+            <button class="btn btn-primary btn-lg" data-action="start">${started ? "Продолжить" : "Начать"}</button>
+            <p class="intro-time">Займёт около двух минут</p>
+          </div>
+        </div>
+      </div>
       <ul class="promise-list">
         <li><strong>Без регистрации</strong><span>Не нужны имя, паспорт, СНИЛС и Госуслуги.</span></li>
         <li><strong>Ответы остаются у вас</strong><span>Они хранятся только в этой вкладке и пропадут, когда вы её закроете.</span></li>
@@ -343,14 +360,18 @@ function renderQuestion() {
       .join("")}</div>`;
   }
 
+  const dir = lastQuestionStep === null || currentStep > lastQuestionStep ? "fwd" : currentStep < lastQuestionStep ? "back" : "";
+  lastQuestionStep = currentStep;
+  setDawn((currentStep + 1) / (STEPS.length + 1));
+
   navRoot().innerHTML = `
-    <div class="q-wrap">
+    <div class="q-wrap${dir ? ` q-in q-in-${dir}` : ""}">
       <div class="q-card">
         <div class="q-progress">
           <div class="q-steps" role="progressbar" aria-label="Пройдено вопросов" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${currentStep}">
             ${STEPS.map((_, i) => `<span class="${i < currentStep ? "is-done" : i === currentStep ? "is-current" : ""}"></span>`).join("")}
           </div>
-          <div class="q-progress-text">Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
+          <div class="q-progress-text"><span class="q-count" aria-hidden="true">${currentStep + 1}<i>/${STEPS.length}</i></span> Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
         </div>
         <h2 class="q-title">${escapeHtml(step.question)}</h2>
         <p class="q-why">${escapeHtml(step.why)}</p>
@@ -401,7 +422,9 @@ function showPlan() {
   openStep = null;
   view = "plan";
   explainOpen = false;
-  navRoot().innerHTML = `<div class="q-wrap"><div class="card">Составляем план…</div></div>`;
+  lastQuestionStep = null;
+  planEnter = true;
+  navRoot().innerHTML = `<div class="q-wrap"><div class="card plan-loading">Составляем план…</div></div>`;
   window.scrollTo({ top: 0 });
   evaluateSurvey();
 }
@@ -702,12 +725,21 @@ function renderPlan() {
     : "";
 
   const a = data.audit;
+  const enter = planEnter;
+  planEnter = false;
+  lastQuestionStep = null;
+  setDawn(1);
   navRoot().innerHTML = `
-    <div class="plan">
+    <div class="plan${enter ? " plan-enter" : ""}">
       <div class="plan-head">
         <div class="print-only print-title">Навигатор мер поддержки · фонд «Дети наши» · ${escapeHtml(today)}</div>
-        <h1>Ваш план</h1>
-        <p class="plan-summary">${escapeHtml(summary)}</p>
+        <div class="plan-hero">
+          <div class="shot plan-shot no-print" data-photo="plan" aria-hidden="true"><div class="shot-img"></div></div>
+          <div class="plan-hero-copy">
+            <h1>Ваш план</h1>
+            <p class="plan-summary">${escapeHtml(summary)}</p>
+          </div>
+        </div>
         ${
           total
             ? `<div class="plan-actions no-print">

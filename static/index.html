@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Навигатор мер поддержки — фонд «Дети наши»</title>
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#f5f5f7" />
+  <meta name="theme-color" content="#f3f6f6" />
   <link rel="stylesheet" href="/static/ui.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="ambient" aria-hidden="true"><div class="ambient-sun"></div></div>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -27,21 +28,23 @@
   <main class="container">
     <!-- Навигатор -->
     <section id="tab-chat" class="tab-panel active">
+      <div id="nav-root"></div>
+
       <div class="demo-bar" aria-label="Примеры для показа">
-        <span class="demo-bar-label">Примеры:</span>
+        <span class="demo-bar-label">Примеры для показа</span>
         <button class="btn btn-sm" id="preset-artem" title="19 лет, Смоленская область, учится очно">Артём, 19, студент</button>
         <button class="btn btn-sm" id="preset-maria" title="21 год, прописка в Смоленской области, живёт в Москве, статус «не знаю»">Мария, 21, не знает статус</button>
         <button class="btn btn-sm" id="preset-daniil" title="20 лет, Новосибирская область — региона нет в пилоте">Даниил, 20, другой регион</button>
         <button class="btn btn-sm" id="preset-conflict" title="Учится очно и ищет работу как безработный">Противоречие в ответах</button>
         <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить</button>
       </div>
-
-      <div id="nav-root"></div>
     </section>
 
     <!-- Кабинет редактора -->
     <section id="tab-editor" class="tab-panel">
       <div class="lock" id="editor-lock">
+        <div class="shot lock-shot" data-photo="cabinet" aria-hidden="true"><div class="shot-img"></div></div>
+        <div class="lock-copy">
         <h1>Кабинет редактора</h1>
         <p>
           Доступ только у уполномоченных сотрудников фонда. Редактор создаёт, исправляет, публикует и снимает
@@ -55,6 +58,7 @@
           Демо-PIN: <code>detinashi2026</code> (в продакшене — SSO / RBAC без хранения секретов в коде).
         </div>
         <div id="editor-login-error" class="alert alert-danger" style="display:none;margin-top:12px"></div>
+        </div>
       </div>
 
       <div id="editor-workspace" style="display:none">
@@ -102,9 +106,12 @@
 
     <!-- Аналитика, тесты и архитектура -->
     <section id="tab-analytics" class="tab-panel">
-      <div class="page-head">
-        <h1>Аналитика и проверка</h1>
-        <p>Обезличенные счётчики пилота и автотесты правил подбора.</p>
+      <div class="page-head page-head-photo">
+        <div class="shot page-shot" data-photo="analytics" aria-hidden="true"><div class="shot-img"></div></div>
+        <div class="page-head-copy">
+          <h1>Аналитика и проверка</h1>
+          <p>Обезличенные счётчики пилота и автотесты правил подбора.</p>
+        </div>
       </div>
       <div class="grid-2">
         <div class="card">
@@ -307,6 +314,7 @@
     </div>
   </div>
 
+  <script src="/static/photos.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/demand.js" defer></script>
 </body>

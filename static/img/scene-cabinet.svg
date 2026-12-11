@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" preserveAspectRatio="xMidYMid slice"><defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dbe7ec"/><stop offset="0.6" stop-color="#eaf0f0"/><stop offset="1" stop-color="#f7ecde"/></linearGradient>
+<radialGradient id="glow" cx="450.0" cy="506.0" r="675.0" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#fffaf0" stop-opacity="1"/><stop offset=".16" stop-color="#ffe2b8" stop-opacity=".85"/>
+<stop offset=".5" stop-color="#ffd3a1" stop-opacity=".3"/><stop offset="1" stop-color="#ffd3a1" stop-opacity="0"/></radialGradient>
+<linearGradient id="fog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f6f6" stop-opacity="0"/><stop offset="1" stop-color="#f3f6f6" stop-opacity="1"/></linearGradient>
+</defs><rect width="900" height="1100" fill="#f3f6f6"/><rect width="900" height="1100" fill="url(#glow)" opacity=".8"/><rect x="180" y="154" width="540" height="682" fill="#fff6e6" opacity=".9"/><rect x="180" y="154" width="540" height="682" fill="none" stroke="#8da4a8" stroke-width="18"/><rect x="443" y="154" width="14" height="682" fill="#8da4a8"/><rect x="180" y="413" width="540" height="12" fill="#8da4a8"/><rect y="902" width="900" height="198" fill="#b9c9cc"/><path d="M270 902 h234 v-14 h-234 Z M297 888 h180 v-12 h-180 Z" fill="#93a9ad"/><rect width="900" height="1100" fill="url(#fog)" opacity=".5"/></svg>

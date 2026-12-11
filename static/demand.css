@@ -1,20 +1,31 @@
 /* Карта спроса: раскладка на токенах общего оформления (static/ui.css). */
-#demand-map { margin-bottom: var(--space-7); }
-#demand-map .demand-synthetic { background: var(--warn-soft); color: var(--warn); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); }
-#demand-map .demand-controls { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin: var(--space-4) 0; font-size: var(--text-sm); }
-#demand-map .demand-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); margin: var(--space-4) 0; padding: 0; }
-#demand-map .demand-totals div { background: var(--mist); border-radius: var(--radius-md); padding: var(--space-4); }
-#demand-map .demand-totals dt { font-size: var(--text-xs); color: var(--graphite); }
-#demand-map .demand-totals dd { margin: var(--space-1) 0 0; font-size: var(--text-xl); font-weight: 600; letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; }
-#demand-map .demand-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-3); padding: 0; list-style: none; }
-#demand-map .demand-insights li { background: var(--accent-soft); padding: var(--space-4); border-radius: var(--radius-md); }
-#demand-map .demand-insights h4 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
-#demand-map .demand-insights p { margin: var(--space-1) 0; font-size: var(--text-sm); }
+#demand-map { margin-bottom: 24px; padding: clamp(18px, 3vw, 28px); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
+#demand-map h2 { font-size: clamp(26px, 4vw, 36px); font-weight: 300; letter-spacing: -0.03em; }
+#demand-map h3 { margin: 28px 0 12px; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
+#demand-map .demand-synthetic { background: var(--warn-soft); color: var(--warn); padding: 12px 16px; border-radius: var(--r-md); border-left: 3px solid var(--sun); font-size: 15px; }
+#demand-map .demand-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 16px 0; font-size: 14px; }
+#demand-map .demand-controls select { width: auto; min-height: 44px; }
+#demand-map .demand-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 16px 0; padding: 0; }
+#demand-map .demand-totals div { background: var(--surface-2); border-radius: var(--r-md); padding: 16px; }
+#demand-map .demand-totals dt { font-size: 13px; color: var(--muted); }
+#demand-map .demand-totals dd { margin: 4px 0 0; font-family: var(--font-display); font-size: 32px; font-weight: 300; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#demand-map .demand-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; padding: 0; list-style: none; }
+#demand-map .demand-insights li { background: var(--accent-soft); padding: 16px; border-radius: var(--r-md); }
+#demand-map .demand-insights h4 { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
+#demand-map .demand-insights p { margin: 4px 0; font-size: 14px; color: var(--ink-2); }
 #demand-map .demand-scroll { overflow-x: auto; }
-#demand-map table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
-#demand-map th { font-weight: 500; color: var(--graphite); font-size: var(--text-xs); }
-#demand-map th, #demand-map td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: top; }
+#demand-map table { border-collapse: collapse; width: 100%; font-size: 14px; }
+#demand-map th { font-weight: 500; color: var(--muted); font-size: 13px; }
+#demand-map th, #demand-map td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 #demand-map td.num, #demand-map th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #demand-map meter { width: 110px; height: 8px; vertical-align: middle; accent-color: var(--accent); }
-#demand-map .demand-hidden { color: var(--graphite); cursor: help; }
-#demand-map .demand-note { font-size: var(--text-xs); color: var(--graphite); }
+#demand-map .demand-hidden { color: var(--muted); cursor: help; }
+#demand-map .demand-note { font-size: 14px; color: var(--muted); }
+#demand-map details { margin-top: 20px; font-size: 14px; color: var(--ink-2); }
+#demand-map summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); font-weight: 500; }
+#demand-map fieldset { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); }
+#demand-map legend { padding: 0 6px; font-size: 13px; color: var(--muted); }
+#demand-map .demand-controls label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+#demand-map .demand-controls form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#demand-map .demand-controls input[type="password"] { width: 180px; min-height: 44px; }
+#demand-map .demand-controls button { min-height: 44px; padding: 0 18px; border: 1px solid var(--accent); border-radius: var(--r-pill); background: var(--accent); color: #fff; font-weight: 500; cursor: pointer; }

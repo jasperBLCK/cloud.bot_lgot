@@ -18,7 +18,9 @@
     root = document.createElement("section");
     root.id = "demand-map";
     root.setAttribute("aria-labelledby", "demand-title");
-    host.prepend(root);
+    const head = host.querySelector(":scope > .page-head");
+    if (head) head.after(root);
+    else host.prepend(root);
     const css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = "/static/demand.css";
