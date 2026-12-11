@@ -5,6 +5,13 @@ const ruleChoices = [
   ["employment_status","employment_status","Работа"],
   ["housing_status","housing_status","Жильё"]
 ];
+const additionalRules = {
+  graduating: "Выпуск в этом учебном году",
+  continuing_budget: "Продолжение очной учёбы на бюджете",
+  housing_list: "Включение в список на жильё",
+  income_confirmed: "Подтверждённый доход не ниже МРОТ за 12 месяцев",
+  previously_unemployed: "Прежде признавался безработным",
+};
 const contentLists = [
   ["documents","Что взять с собой"],
   ["how_to_apply","Как обратиться"],
@@ -41,6 +48,18 @@ function editorFields(item) {
         ${Object.entries(LABELS[key]).filter(([val])=>!SOFT_VALUES.includes(val)).map(([val,label])=>`
           <label><input type="checkbox" name="${name}" value="${val}" ${rules[name]?.includes(val)?'checked':''}>${label}</label>`).join('')}
         </fieldset>`).join('')}
+      <fieldset><legend>Дополнительные условия</legend>
+        <p class="muted-text">Выберите нужный ответ. Если он неизвестен, мера попадёт в список для уточнения.</p>
+        <div class="check-fields">
+        ${Object.entries(additionalRules).map(([field,title])=>`
+          <label>${title}<select data-condition="${field}">
+            <option value="">Не учитывать</option>
+            <option value="yes" ${rules.checks?.[field]==="yes"?"selected":""}>Да</option>
+            <option value="no" ${rules.checks?.[field]==="no"?"selected":""}>Нет</option>
+          </select></label>`).join("")}
+        </div>
+      </fieldset>
+      ${item ? '<button class="btn" type="button" id="rules-preview">Проверить правила на примерах</button><div id="rules-impact" role="status" hidden></div>' : ''}
       <div class="form-field"><label for="priority">Приоритет показа от 0 до 100</label>
         <input id="priority" type="number" min="0" max="100" value="${item?.priority??50}" required></div>
     </details>
@@ -51,6 +70,12 @@ function editorFields(item) {
     <div class="form-field"><label for="collected">Дата сбора сведений</label>
       <input type="date" id="collected" required value="${escapeHtml(item?.data_collected_at || localDate(new Date()))}">
     </div>`;
+  if(item) {
+    const previewButton=byId("rules-preview");
+    const result=byId("rules-impact");
+    previewButton.onclick=()=>previewRules(item,previewButton,result);
+    previewButton.closest("details").oninput=()=>{result.hidden=true};
+  }
   byId('ef-legal-refs').setCustomValidity("");
   byId('ef-next-review').setCustomValidity("");
   byId('editor-form').dataset.version=item?.version||'';
@@ -66,6 +91,8 @@ function readEditorFields() {
   const rules={
     age_min:num('age-min'), age_max:num('age-max'),
     retained_after_age_max:byId('keep').checked,
+    checks:Object.fromEntries([...document.querySelectorAll('#extra-fields [data-condition]')]
+      .filter(el=>el.value).map(el=>[el.dataset.condition,el.value])),
   };
   for (const [name] of ruleChoices) {
     const values=[...document.querySelectorAll(`#extra-fields [name="${name}"]:checked`)].map(el=>el.value);
@@ -124,3 +151,55 @@ byId("editor-form").addEventListener("invalid", event => {
   const group = event.target.closest("details");
   if (group) group.open = true;
 }, true);
+
+async function previewRules(item,button,result){
+  const rules=readEditorFields().rules;
+  button.disabled=true;
+  result.textContent='Сравниваем с сохранённой версией…';
+  result.hidden=false;
+  try {
+    const response=await editorFetch('/api/editor/measures/'+encodeURIComponent(item.id)+'/preview',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({expected_version:item.version,changes:rules})
+    });
+    const data=await response.json();
+    if(!response.ok){
+      result.textContent=typeof data.detail==='string'?data.detail:'Проверьте значения условий.';
+      return;
+    }
+    const label={matched:'Совпадает',needs_clarification:'Уточнить',excluded:'Исключена'};
+    const rows=data.differences.map(change=>`<li>
+      <span>${escapeHtml(change.scenario)}</span>
+      <strong>${label[change.before.level]} → ${label[change.after.level]}</strong>
+    </li>`);
+    result.innerHTML=`<strong>Изменения в ${rows.length} из ${data.tested} примеров</strong>
+      <p>Проверяем только правила на вымышленных анкетах. Карточка не изменилась.</p>
+      ${rows.length?`<details><summary>Посмотреть различия</summary><ul>${rows.join("")}</ul></details>`:""}`;
+  }catch{
+    result.textContent='Не удалось сравнить правила. Повторите проверку.';
+  }finally{button.disabled=false}
+}
+
+let reportNumber=0;
+async function loadPilotQuality(){
+  const output=byId('quality-summary');
+  const current=++reportNumber;
+  output.textContent='Проверяем версии и привязки к законам…';
+  try {
+    const response=await editorFetch('/api/editor/quality');
+    const data=await response.json();
+    if(current!==reportNumber)return;
+    if(!response.ok)throw Error();
+    output.innerHTML=`<p><strong>Допущено ${data.pilot_ready} из ${data.published} опубликованных</strong></p>
+      <p>${escapeHtml(data.notice)}</p>
+      ${data.ready_ids.length?`<p>Готовы к пилоту — ${data.ready_ids.map(id=>escapeHtml(editorItems.find(m=>m.id===id)?.title||id)).join(', ')}.</p>`:''}
+      ${data.blocked.length?`<ul>${data.blocked.map(entry=>`<li>
+        <span>${escapeHtml(entry.title)} <small>v${entry.version}</small></span>
+        <p>${entry.reasons.map(escapeHtml).join(' ')}</p>
+      </li>`).join("")}</ul>`:''}`;
+  }catch{
+    if(current===reportNumber)output.textContent='Не удалось получить отчёт. Проверьте подключение и доступ к кабинету.';
+  }
+}
+document.querySelector('.pilot-quality').ontoggle=event=>{if(event.target.open)loadPilotQuality()};
+byId('quality-refresh').onclick=loadPilotQuality;

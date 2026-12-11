@@ -16,22 +16,31 @@ from pydantic import BaseModel
 
 from app.accounts import Principal, StaffDirectory
 from app.analytics import AnonymizedAnalytics
+from app.comparison import compare
 from app.config import DEMO_EDITOR_PIN, Settings, load_settings, pilot_today
 from app.db import make_engine
 from app.citations import build_citations, publication_problems
 from app.demand import DemandMap
 from app.engine import SUPPORTED_REGIONS, evaluate_measures, is_expired
+from app.impact import PreviewInput, preview
 from app.legal import ACTS, Fetcher, LegalWatch, http_fetcher
 from app.models import (
     AnalyticsEventInput,
     ErrorReportInput,
     EvaluationResponse,
+    FollowUp,
     Measure,
     MeasureUpdate,
+    PlanSelection,
+    ReadinessInput,
+    SelectedPlan,
+    SimulationInput,
     SurveyInput,
 )
+from app.pilot import pilot_blockers, pilot_problems
 from app.security import SECURITY_HEADERS, SlidingWindowLimiter, setup_logging, token_matches
 from app.storage import MeasureStore, NotAllowed, VersionConflict
+from app.visits import prepare_visits, readiness
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 REVIEW_SOON_DAYS = 30
@@ -44,6 +53,7 @@ class AckInput(BaseModel):
 class ApproveInput(BaseModel):
     expected_version: Optional[int] = None
     publish: bool = False
+    for_pilot: bool = False
 
 
 class StaffInput(BaseModel):
@@ -56,7 +66,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     settings = settings or load_settings()
     log = setup_logging()
     engine = make_engine(settings.database_url)
-    store = MeasureStore(engine, require_approval=not settings.is_demo)
+    store = MeasureStore(engine, require_approval=settings.pilot_only)
     analytics = AnonymizedAnalytics(engine)
     demand = DemandMap(engine)
     staff = StaffDirectory(engine, settings.staff_token_ttl_days)
@@ -187,6 +197,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             "today": pilot_today().isoformat(),
             "environment": settings.app_env,
             "demo": settings.is_demo,
+            "pilot_only": settings.pilot_only,
         }
         if settings.is_demo and token_matches(DEMO_EDITOR_PIN, settings.editor_token_sha256):
             cfg["editor_demo_hint"] = f"Для демо-доступа в кабинет редактора используйте PIN: {DEMO_EDITOR_PIN}"
@@ -197,22 +208,61 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     def public_measures() -> list[Measure]:
         return [m for m in store.list_all() if not store.needs_approval(m)]
 
-    def select_cards(measures: list[Measure], survey: SurveyInput, *, catalog: bool = False) -> EvaluationResponse:
-        return evaluate_measures(
-            measures, survey, ruleset_version=store.ruleset_version(), catalog=catalog,
-            legal_basis=lambda m: build_citations(m, legal.snapshot),
-        )
+    def calculator(measures: list[Measure]):
+        today = pilot_today()
+        version = f"{len(measures)}.{sum(m.version for m in measures)}"
+        basis = {}
+
+        def citations(card: Measure):
+            if card.id not in basis:
+                basis[card.id] = build_citations(card, legal.snapshot)
+            return basis[card.id]
+
+        def run(survey: SurveyInput, *, catalog: bool = False) -> EvaluationResponse:
+            return evaluate_measures(measures, survey, today=today, ruleset_version=version,
+                                     legal_basis=citations, catalog=catalog, pilot_only=settings.pilot_only)
+        return run
 
     @app.get("/api/catalog")
     def catalog() -> dict:
         """Без анкеты, без регистрации завершения опроса и без заявления о соответствии условиям."""
-        result = select_cards(public_measures(), SurveyInput(), catalog=True)
+        result = calculator(public_measures())(SurveyInput(), catalog=True)
         return {"items": result.needs_clarification}
+
+    @app.post("/api/survey/questions")
+    def survey_questions(survey: SurveyInput) -> list[FollowUp]:
+        """Промежуточный расчёт без записи событий завершения и спроса."""
+        return calculator(public_measures())(survey).action_plan.follow_ups
+
+    @app.post("/api/simulate")
+    def simulate(body: SimulationInput) -> dict:
+        """Две полные анкеты на одном снимке карточек, без записи в аналитику."""
+        run = calculator(public_measures())
+        return compare(body, run(body.before), run(body.after))
+
+    @app.post("/api/plan", response_model=SelectedPlan)
+    def selected_plan(body: PlanSelection) -> SelectedPlan:
+        """Пересчитать только выбранные меры. Старую или снятую карточку не экспортируем."""
+        cards = public_measures()
+        selection = [m for m in cards if m.id in body.selected]
+        result = calculator(selection)(body.survey)
+        visible = {i.measure.id: i.measure.version for i in [*result.matched, *result.needs_clarification]}
+        if visible != body.selected:
+            raise HTTPException(status_code=409, detail="Подбор изменился. Обновите результаты и выберите меры заново.")
+        return prepare_visits(result)
+
+    @app.post("/api/documents/readiness")
+    def check_documents(body: ReadinessInput) -> dict:
+        plan = selected_plan(body)
+        try:
+            return readiness(plan, body)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post("/api/evaluate", response_model=EvaluationResponse)
     def evaluate(survey: SurveyInput, preview: bool = False) -> EvaluationResponse:
         measures = public_measures()
-        result = select_cards(measures, survey)
+        result = calculator(measures)(survey)
         # Уточнение анкеты и моделирование другой ситуации не считаются новыми анкетами.
         if preview:
             return result
@@ -250,6 +300,29 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     # --- кабинет редактора ---
 
+    @app.get("/api/editor/quality")
+    def quality(_: Principal = Depends(require_editor)) -> dict:
+        today = pilot_today()
+        cards = store.list_all()
+        published = [m for m in cards if m.status == "published"]
+        blocked, ready_ids, due_soon = [], [], []
+        for m in published:
+            reasons = pilot_blockers(m, build_citations(m, legal.snapshot), today)
+            if reasons:
+                blocked.append({"id": m.id, "title": m.title, "version": m.version, "reasons": reasons})
+                continue
+            ready_ids.append(m.id)
+            days = (date.fromisoformat(m.next_review_at) - today).days
+            if days <= REVIEW_SOON_DAYS:
+                due_soon.append({"id": m.id, "days": days})
+        return {
+            "today": today.isoformat(), "total": len(cards), "published": len(published),
+            "drafts": sum(m.status == "draft" for m in cards), "archived": sum(m.status == "archived" for m in cards),
+            "pilot_ready": len(ready_ids), "ready_ids": ready_ids, "blocked": blocked,
+            "due_soon": sorted(due_soon, key=lambda item: item["days"]), "legal_sync": legal_freshness(),
+            "notice": "Проверяется допуск к выдаче, а не юридическая точность. Актуальность сверки указана отдельно.",
+        }
+
     @app.get("/api/editor/measures")
     def editor_list_measures(_: Principal = Depends(require_editor)) -> dict:
         today = pilot_today()
@@ -270,14 +343,27 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
                               who: Principal = Depends(require_editor)) -> Measure:
         return editor_errors(lambda: store.update(measure_id, patch, actor=who.login, role=who.role))
 
+    @app.post("/api/editor/measures/{measure_id}/preview")
+    def preview_rules(measure_id: str, body: PreviewInput, _: Principal = Depends(require_editor)) -> dict:
+        card = store.get(measure_id)
+        if not card:
+            raise HTTPException(status_code=404, detail="Карточка не найдена.")
+        if card.version != body.expected_version:
+            raise HTTPException(status_code=409, detail="Карточка изменилась. Обновите версию.")
+        return editor_errors(lambda: preview(card, body.changes))
+
     @app.post("/api/editor/measures/{measure_id}/approve", response_model=Measure)
     def editor_approve_measure(measure_id: str, body: ApproveInput,
                                who: Principal = Depends(require_reviewer)) -> Measure:
         """Юрист подтверждает карточку по первоисточнику; без этого редактор не может её опубликовать."""
+        if body.for_pilot and not settings.pilot_only:
+            raise HTTPException(status_code=403, detail="Допуск возможен только на стенде пилота.")
         if store.require_approval:
             card = store.get(measure_id)
             if not card:
                 raise HTTPException(status_code=404, detail="Карточка не найдена.")
+            if body.for_pilot and body.expected_version != card.version:
+                raise HTTPException(status_code=409, detail="Откройте актуальную версию перед допуском.")
             if body.expected_version is None:
                 body.expected_version = card.version
             basis = build_citations(card, legal.snapshot)
@@ -285,8 +371,14 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
                 ref.clause != citation.clause for ref, citation in zip(card.legal_refs, basis)
             ):
                 raise HTTPException(status_code=400, detail="Сначала сверьте все статьи и пункты с первоисточником.")
+            if body.for_pilot:
+                today = pilot_today()
+                candidate = card.model_copy(update={"verified_at": today.isoformat(), "editor": who.name})
+                errors = pilot_problems(candidate, basis, today)
+                if errors:
+                    raise HTTPException(status_code=400, detail=" ".join(errors))
         return editor_errors(lambda: store.approve(measure_id, who.name, body.expected_version, body.publish,
-                                                   actor=who.login))
+                                                   actor=who.login, for_pilot=body.for_pilot))
 
     @app.get("/api/editor/measures/{measure_id}/history")
     def editor_measure_history(measure_id: str, _: Principal = Depends(require_editor)) -> dict:
@@ -315,7 +407,11 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             if m.legal_state != "ok":
                 reasons.append({"code": "law_changed", "urgency": 0, "text": m.legal_note or "Изменился закон-источник."})
             unconfirmed = publication_problems(m) if m.status == "published" else []
-            if m.status == "published" and not unconfirmed and len(build_citations(m, legal.snapshot)) != len(m.legal_refs):
+            basis = build_citations(m, legal.snapshot)
+            blockers = pilot_blockers(m, basis, today) if settings.pilot_only else []
+            if blockers and m.status == "published":
+                reasons.append({"code": "pilot_blocked", "urgency": 2, "text": " ".join(blockers)})
+            if m.status == "published" and not unconfirmed and len(basis) != len(m.legal_refs):
                 unconfirmed = ["Привязка к закону ещё не сверена с официальным текстом: запустите сверку."]
             if unconfirmed:
                 reasons.append({"code": "legal_unconfirmed", "urgency": 0,
@@ -337,10 +433,11 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
                 reasons.sort(key=lambda r: r["urgency"])
                 items.append({"id": m.id, "title": m.title, "version": m.version, "status": m.status,
                               "hidden_from_users": m.status != "published" or needs_approval or
-                                                   m.legal_state != "ok" or is_expired(m, today) or bool(unconfirmed),
+                                                   m.legal_state != "ok" or is_expired(m, today) or bool(unconfirmed or blockers),
                               "reasons": reasons})
         items.sort(key=lambda i: i["reasons"][0]["urgency"])
-        return {"items": items, "open_reports": reports, "legal_sync": legal_freshness()}
+        return {"items": items, "open_reports": reports, "legal_sync": legal_freshness(),
+                "pilot_only": settings.pilot_only}
 
     @app.post("/api/editor/reports/{report_id}/resolve")
     def editor_resolve_report(report_id: int, who: Principal = Depends(require_editor)) -> dict:

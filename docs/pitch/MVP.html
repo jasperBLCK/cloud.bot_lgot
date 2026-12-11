@@ -7,20 +7,20 @@
 <style>
 @font-face { font-family:Golos; src:url(../../static/fonts/golos-text.woff2); font-weight:400 900; }
 * { box-sizing:border-box; margin:0; }
-body { color:#18221e; background:#edf0e9; font:16px/1.36 Golos,Arial,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-article { max-width:210mm; width:100%; margin:auto; background:#f4f5ef; padding:11mm 15mm; }
+body { color:#102b33; background:#e1f6fa; font:16px/1.36 Golos,Arial,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+article { max-width:210mm; width:100%; margin:auto; background:#f4f6f7; padding:11mm 15mm; }
 header { display:flex; align-items:center; gap:13px; margin-bottom:21px; }
 header strong { font-size:42px; letter-spacing:-.02em; font-weight:730; }
-header p { margin-left:auto; text-align:right; line-height:1.26; color:#52605a; }
+header p { margin-left:auto; text-align:right; line-height:1.26; color:#50636a; }
 h1 { font-size:36px; line-height:1.09; letter-spacing:-.018em; font-weight:730; }
 p.lead { margin-top:12px; font-size:18px; }
-h2 { font-size:20px; letter-spacing:-.02em; margin:17px 0 5px; font-weight:665; color:#234ce1; }
-section { margin-top:20px; padding:18px 22px; background:#dafa84; border-radius:17px; }
-section h2 { color:#18221e; margin-top:0; }
-a { color:#234ce1; text-underline-offset:3px; }
-footer { margin-top:21px; display:flex; align-items:baseline; gap:10px; justify-content:space-between; color:#52605a; font-size:14px; }
+h2 { font-size:20px; letter-spacing:-.02em; margin:17px 0 5px; font-weight:665; color:#006f80; }
+section { margin-top:20px; padding:18px 22px; background:#bdf4fa; color:#063b44; border-radius:17px; }
+section h2 { color:inherit; margin-top:0; }
+a { color:#006f80; text-underline-offset:3px; }
+footer { margin-top:21px; display:flex; align-items:baseline; gap:10px; justify-content:space-between; color:#50636a; font-size:14px; }
 @page {size:A4; margin:0}
-@media print {body {background:#f4f5ef;} }
+@media print {body {background:#f4f6f7;} }
 @media screen and (max-width:680px) {article {padding:24px;} h1 {font-size:30px;} header strong {font-size:31px;} header p {font-size:13px;} header img {width:34px;} section {padding:16px;} footer {flex-wrap:wrap;}}
 </style>
 </head>
@@ -38,7 +38,7 @@ footer { margin-top:21px; display:flex; align-items:baseline; gap:10px; justify-
   <h2>Что можно сделать с результатом</h2>
   <p>В каждой карточке видно, какие условия совпали и что ещё нужно выяснить. Например, студент может открыть источник сведений о социальной стипендии, отметить собранные документы и подготовить вопросы для соцотдела колледжа. План можно сохранить в PDF, а напоминание о визите добавить в календарь. В режиме «Что изменится, если…» можно сравнить две ситуации, сохранив ответы.</p>
   <h2>Как фонд обновляет сведения</h2>
-  <p>Редактор правит карточку в кабинете, эксперт подтверждает публикацию. Сервис сверяет статьи федеральных законов на pravo.gov.ru и отслеживает поправки к областному закону. При изменениях или просроченной проверке он скрывает карточку. В кабинете можно вернуть предыдущую версию.</p>
+  <p>Редактор правит карточку. Эксперт допускает к пилоту конкретную версию. После правок нужна новая проверка. Сервис сверяет статьи федеральных законов на pravo.gov.ru и отслеживает поправки к областному закону. При изменениях или просроченной проверке он скрывает карточку.</p>
   <h2>Границы первой версии</h2>
   <p>В демо девять федеральных мер и одна для Смоленской области. Подбор работает по правилам без ИИ. Сервис не подаёт заявления и не назначает выплаты. Имя и сканы не нужны. Ответы остаются в сессии вкладки, сервер считает события без сохранения анкет.</p>
   <section>

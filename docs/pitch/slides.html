@@ -6,7 +6,7 @@
 <title>Сфе́ра. Навигатор поддержки для выпускников</title>
 <style>
 @font-face { font-family: Golos; src: url(../../static/fonts/golos-text.woff2); font-weight: 400 900; }
-:root { --ink:#18221e; --brand:#234ce1; --canvas:#f4f5ef; --lime:#dafa84; }
+:root { --ink:#102b33; --brand:#006f80; --action:#007f92; --canvas:#f4f6f7; --ice:#bdf4fa; }
 * { box-sizing:border-box; margin:0; }
 body { color:var(--ink); background:var(--ink); font-family:Golos,Arial,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 section { width:1280px; height:720px; position:relative; background:var(--canvas); overflow:hidden; break-after:page; }
@@ -17,22 +17,23 @@ h3 { font-weight:650; letter-spacing:-.026em; line-height:1.16; font-size:31px; 
 p,a { font-size:28px; letter-spacing:-.012em; line-height:1.29; }
 p.small { font-size:23px; }
 a { font-weight:620; color:var(--brand); text-underline-offset:7px; text-decoration-thickness:2px; }
-a:focus { outline:4px solid var(--lime); outline-offset:8px; }
-.blue { color:var(--brand); }
-.lime { color:var(--lime); }
-.night { color:#f6f7f1; background:#222e39; }
-.leaf { background:var(--lime); }
-.cobalt { color:white; background:var(--brand); }
+a:focus { outline:4px solid var(--brand); outline-offset:8px; }
+.brand { color:var(--brand); }
+.ice { color:var(--ice); }
+.night { color:#f4f6f7; background:#102b33; }
+.ice-sheet { background:var(--ice); color:#063b44; }
+.teal { color:white; background:var(--action); }
 .center { text-align:center; width:1240px; left:20px; }
+.glass { filter:url(#sea-glass) drop-shadow(0 8px 8px #023c4b14); }
 .orb,.glass { object-fit:contain; }
 .orb { width:520px; height:520px; top:48px; left:380px; }
 .wordmark { font-size:118px; top:231px; letter-spacing:-.014em; }
 @media print, (prefers-reduced-motion:reduce) { canvas { display:none; } }
 @media screen and (prefers-reduced-motion:no-preference) {
-  .current .glass { animation:float 4.8s cubic-bezier(.36,0,.64,1) both; animation-delay:var(--delay,0s); }
+  section:first-child.current .glass { animation:float 4.8s cubic-bezier(.36,0,.64,1) both; animation-delay:var(--delay,0s); }
   @keyframes float { 0% { translate:0 10px; } 45% { translate:0 -9px; } 100% { translate:0; } }
 }
-.phone { width:315px; height:630px; border-radius:28px; top:45px; box-shadow:0 9px 42px #10151b12; }
+.phone { width:315px; height:630px; border-radius:28px; top:45px; box-shadow:0 9px 42px #102b3312; }
 @page { size:1280px 720px; margin:0; }
 @media print { main { transform:none !important; } }
 @media screen {
@@ -43,6 +44,15 @@ a:focus { outline:4px solid var(--lime); outline-offset:8px; }
 </style>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+    <defs>
+      <filter id="sea-glass" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0 0 0 0 .76  0 0 0 0 .98  0 0 0 0 1  0 3 -3 1 -1" result="ice"/>
+        <feComposite in="ice" in2="SourceGraphic" operator="atop"/>
+        <feColorMatrix type="matrix" values=".9 .1 0 0 0  .14 .24 .62 0 0  .035 .12 .845 0 0 0 0 0 1 0"/>
+      </filter>
+    </defs>
+  </svg>
 <main>
 <section class="current" aria-label="Сфе́ра">
   <img src="../../static/img/mark.svg" style="width:60px;height:60px;top:50px;left:62px" alt="">
@@ -55,11 +65,11 @@ a:focus { outline:4px solid var(--lime); outline-offset:8px; }
   <h1 class="center wordmark">сфе́ра</h1>
   <h3 class="center" style="top:593px;font-size:43px">Льготы и выплаты для выпускников</h3>
 </section>
-<section class="cobalt" aria-label="Вопрос Артёма">
-  <h3 class="lime" style="top:78px">Артём, 19 лет. Вымышленный пример</h3>
+<section class="teal" aria-label="Вопрос Артёма">
+  <h3 class="ice" style="top:78px">Артём, 19 лет. Вымышленный пример</h3>
   <h2 style="top:166px;font-size:82px">«Я поступил в колледж.<br>У кого спросить про<br>социальную стипендию?»</h2>
   <p style="top:534px;font-size:31px">Артём учится очно на бюджете в Смоленской области.<br>Сведения о поддержке разбросаны по разным сайтам.<br>Как понять, какие условия относятся к нему?</p>
-  <img src="../../static/img/glass-0.webp" alt="" style="top:452px;left:962px;width:220px;height:220px">
+  <img class="glass" src="../../static/img/glass-0.webp" alt="" style="top:452px;left:962px;width:220px;height:220px">
 </section>
 <section aria-label="Диалог">
   <h2 style="top:72px;font-size:73px">Один вопрос за раз</h2>
@@ -68,7 +78,7 @@ a:focus { outline:4px solid var(--lime); outline-offset:8px; }
   <a style="top:572px" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Открыть демо на этом компьютере</a>
   <img class="phone" src="shots/question.png" style="left:845px" alt="Вопрос анкеты в мобильной версии">
 </section>
-<section class="leaf" aria-label="Подготовка к визиту">
+<section class="ice-sheet" aria-label="Подготовка к визиту">
   <h2 style="top:75px;font-size:51px">Визит в колледж</h2>
   <p style="top:192px">В карточке видно, почему Артёму<br>стоит спросить о стипендии<br>в соцотделе колледжа.</p>
   <p style="top:344px">Артём отмечает документы<br>в списке и репетирует разговор.<br>Есть подсказка и на случай,<br>если ему откажут.</p>
@@ -81,26 +91,26 @@ a:focus { outline:4px solid var(--lime); outline-offset:8px; }
   <h2 style="left:498px;top:79px;font-size:56px">«Не знаю, какой<br>у меня статус»</h2>
   <p style="left:498px;top:247px">В нашем примере Марии 21 год. Она живёт<br>в Москве, а прописана в Смоленской области.</p>
   <p style="left:498px;top:369px">Если для подбора нужен статус, навигатор<br>отмечает, что уточнить. Пропущенный<br>ответ не считается совпадением.</p>
-  <p class="lime" style="left:498px;top:545px">Тем, кто и живёт, и прописан за пределами<br>области, доступны федеральные меры.</p>
+  <p class="ice" style="left:498px;top:545px">Тем, кто и живёт, и прописан за пределами<br>области, доступны федеральные меры.</p>
 </section>
 <section aria-label="Как обновлять сведения">
   <h2 style="top:74px;font-size:60px">Кто проверяет карточки?</h2>
-  <img src="../../static/img/glass-3.webp" alt="" style="top:37px;left:1041px;width:145px;height:145px">
-  <h3 class="blue" style="top:211px">Сервис следит за изменениями</h3>
+  <img class="glass" src="../../static/img/glass-3.webp" alt="" style="top:37px;left:1041px;width:145px;height:145px">
+  <h3 class="brand" style="top:211px">Сервис следит за изменениями</h3>
   <p style="top:270px;font-size:26px">Для федеральных мер он сверяет<br>текст статьи на pravo.gov.ru, для<br>областного закона отслеживает<br>публикации поправок.</p>
   <p style="top:448px;font-size:26px">Если сервис обнаружил изменение<br>или срок проверки истёк, карточка<br>исчезает из подбора.</p>
-  <h3 class="blue" style="top:211px;left:686px">Эксперт проверяет смысл</h3>
-  <p style="top:270px;left:686px;font-size:26px">В кабинете редактор фонда может<br>изменить условия и текст. Эксперт<br>сверяет их с источником<br>и подтверждает публикацию.</p>
+  <h3 class="brand" style="top:211px;left:686px">Эксперт проверяет смысл</h3>
+  <p style="top:270px;left:686px;font-size:26px">Эксперт сверяет условия с источником<br>и допускает версию карточки к пилоту.<br>После правки текста или правил<br>проверку нужно пройти снова.</p>
   <p style="top:448px;left:686px;font-size:26px">Сервер на FastAPI сравнивает ответы<br>с правилами из базы данных без<br>участия языковой модели.</p>
   <p style="top:622px;font-size:23px;font-weight:600">Команде не удалось подтвердить компенсацию аренды. Карточка осталась в черновиках.</p>
 </section>
-<section class="cobalt" aria-label="Цель пилота">
+<section class="teal" aria-label="Цель пилота">
   <h2 style="top:77px;font-size:62px">Цель пилота</h2>
-  <h2 class="lime" style="top:224px;font-size:165px">80%</h2>
+  <h2 class="ice" style="top:224px;font-size:165px">80%</h2>
   <h3 style="top:428px">Минимальная доля<br>успешных попыток</h3>
   <p style="left:555px;top:230px;font-size:31px">Участник без подсказок находит<br>нужную карточку и своими словами<br>объясняет, куда пойдёт и что<br>сделает первым.</p>
   <p style="left:555px;top:445px;font-size:26px">Предлагаем начать в Смоленской области.<br>Просим фонд проверить с экспертом<br>10 учебных карточек и пригласить<br>5–8 добровольцев.</p>
-  <p style="top:635px;font-size:23px;font-weight:580">Сервис прошёл 121 автотест и 25 сценариев. Проверили работу с SQLite и PostgreSQL 16.2.</p>
+  <p style="top:635px;font-size:23px;font-weight:580">Сервис прошёл 25 синтетических сценариев. Проверка с участниками ещё впереди.</p>
 </section>
 </main>
 <script src="../../static/orb.js"></script>

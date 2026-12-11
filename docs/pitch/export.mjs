@@ -10,6 +10,7 @@ const dest = path.resolve(process.env.OUTPUT_DIR || root);
 await mkdir(dest, {recursive:true});
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM || undefined});
 const page = await browser.newPage({viewport:{width:1280, height:720}});
+const filteredArt = new Map();
 let layout;
 try {
   await page.emulateMedia({media:'print'});
@@ -29,9 +30,12 @@ try {
             const relativeTop=top-section.getBoundingClientRect().top;
             if (left<0||relativeTop<0||relativeTop+height>721||left+width>1281||element.scrollWidth>width+1)
               throw Error('Элемент вне слайда: '+element.outerHTML);
+            if (element.innerText?.trim() && style.color === getComputedStyle(section).backgroundColor)
+              throw Error('Текст сливается с фоном: '+element.innerText);
             return {
               position:{left,top:relativeTop,width,height},
               center:style.textAlign==='center',text:element.innerText, href:element.href, src:element.src, alt:element.alt, round:element.classList.contains('phone'),
+              filterClass:style.filter!=='none' && element.tagName==='IMG' ? element.className : null,
               size:parseFloat(style.fontSize), bold:parseInt(style.fontWeight)>=600, color:color(style.color), line:parseFloat(style.lineHeight)
             };
           })
@@ -42,6 +46,25 @@ try {
       if (px>1120) throw Error('Описание не помещается на странице А4.');
     }
     await page.pdf({path:path.join(dest,name+'.pdf'),printBackground:true,preferCSSPageSize:true,tagged:true});
+    // Let Chromium apply the site's colour filter to transparent glass icons in PowerPoint too.
+    if (name==='slides' && process.argv.includes('--pptx')) {
+      await page.addStyleTag({content:'body{background:transparent!important} main{display:none!important}'});
+      for (const {src,filterClass} of layout.flatMap(s=>s.items)) {
+        if (!filterClass || filteredArt.has(src)) continue;
+        const size = filterClass==='orb' ? 1200 : 400;
+        await page.setViewportSize({width:1280,height:Math.max(720,size)});
+        await page.evaluate(async ({src,filterClass,size})=>{
+          const icon = document.createElement('img');
+          icon.className=filterClass;
+          icon.src=src;
+          icon.style.cssText='display:block;width:'+size+'px;height:'+size+'px';
+          document.body.append(icon);
+          await icon.decode();
+        },{src,filterClass,size});
+        filteredArt.set(src,await page.screenshot({clip:{x:0,y:0,width:size,height:size},omitBackground:true}));
+        await page.locator('body > img').evaluate(img=>img.remove());
+      }
+    }
   }
 } finally { await browser.close(); }
 
@@ -67,8 +90,7 @@ if (process.argv.includes('--pptx')) {
     for (const item of items) {
       const {position,src,text,href,alt,round,size,bold,color,line,center}=item;
       if (src) {
-        const pic=sharp(fileURLToPath(src), {density:180});
-        const bytes=await pic.png().toBuffer();
+        const bytes=filteredArt.get(src) || await sharp(fileURLToPath(src), {density:180}).png().toBuffer();
         slide.images.add({blob:bytes,contentType:'image/png',fit:'contain',position,
           alt:alt||'Иллюстрация проекта «Сфе́ра»',...(round?{geometry:'roundRect',borderRadius:24}:{})});
         continue;

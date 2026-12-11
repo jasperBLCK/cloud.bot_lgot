@@ -318,5 +318,5 @@ def test_demo_set_is_marked_reproducible_and_never_stored():
 
 
 def test_demo_set_is_absent_in_production():
-    client, _ = make_client()
+    client, _ = make_client(app_env="production")
     assert client.get("/api/demo/demand").status_code == 404

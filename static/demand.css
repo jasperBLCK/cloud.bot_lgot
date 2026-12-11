@@ -43,9 +43,9 @@
 .demand-totals dd {font-size:clamp(1.875rem,3.8vw,3.25rem);line-height:1;font-weight:650;letter-spacing:-.045em}
 .demand-totals div:nth-child(n+5) dd {font-size:1.5rem}
 .demand-totals div:nth-child(n+5) {padding-top:16px;border-top:1px solid rgb(255 255 255 / .4)}
-.demand-totals div:nth-child(2) dd {color:var(--lime)}
+.demand-totals div:nth-child(2) dd {color:var(--ice)}
 .demand-tabs .btn {border-radius:99px;background:var(--surface-2)}
-.demand-tabs .btn[aria-pressed=true] {background:var(--lime);color:var(--on-lime)}
+.demand-tabs .btn[aria-pressed=true] {background:var(--ice);color:var(--on-ice)}
 .demand-insights {list-style:none;padding:0;counter-reset:insight}
 .demand-insights li {display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);gap:16px;counter-increment:insight;border-top:1px solid var(--line);padding:20px 0}
 .demand-insights li::before {content:counter(insight,decimal-leading-zero);color:var(--brand);font-weight:650}

@@ -6,9 +6,9 @@
   <title>Сфера — льготы и выплаты для выпускников</title>
   <link rel="manifest" href="/static/manifest.json" />
   <meta name="description" content="Подберите меры поддержки после выпуска. Узнайте, что уточнить, куда обратиться и какие документы подготовить." />
-  <meta name="theme-color" content="#f4f5ef" />
+  <meta name="theme-color" content="#f4f6f7" />
   <link rel="apple-touch-icon" href="/static/img/touch.png" />
-  <link rel="icon" href="/static/img/mark.svg?v=3" />
+  <link rel="icon" href="/static/img/mark.svg?v=4" />
   <link rel="preload" href="/static/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/flow.css" />
@@ -17,6 +17,15 @@
   <script src="/static/preferences.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+    <defs>
+      <filter id="sea-glass" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0 0 0 0 .76  0 0 0 0 .98  0 0 0 0 1  0 3 -3 1 -1" result="ice"/>
+        <feComposite in="ice" in2="SourceGraphic" operator="atop"/>
+        <feColorMatrix type="matrix" values=".9 .1 0 0 0  .14 .24 .62 0 0  .035 .12 .845 0 0 0 0 0 1 0"/>
+      </filter>
+    </defs>
+  </svg>
   <a class="skip-link" href="#main">К содержанию</a>
   <header class="topbar no-print">
     <div class="topline">
@@ -81,6 +90,11 @@
           </div>
           <p id="legal-sync-status" role="status">Загружаем очередь проверки…</p>
           <div id="review-queue" hidden></div>
+          <details class="pilot-quality">
+            <summary>Допуск к пилоту</summary>
+            <div id="quality-summary" role="status"></div>
+            <button type="button" class="text-btn" id="quality-refresh">Обновить отчёт</button>
+          </details>
         </div>
         <div class="staff-row">
           <div><h2>Меры поддержки</h2><p id="editor-count" role="status"></p></div>

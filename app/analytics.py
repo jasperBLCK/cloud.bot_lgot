@@ -44,7 +44,7 @@ class AnonymizedAnalytics:
     def report_error(self, report: ErrorReportInput) -> dict[str, Any]:
         self._bump("error_reported")
         now = datetime.now(timezone.utc)
-        # В старой схеме это обязательная колонка. Не записываем в неё текст пользователя.
+        # В старой схеме это обязательная колонка. Свободный текст может содержать личные данные.
         comment = ""
         with self._engine.begin() as conn:
             new_id = conn.execute(
@@ -86,7 +86,7 @@ class AnonymizedAnalytics:
                 .limit(10)
             ).all()
         return {
-            "privacy_guarantee": "В счётчиках нет имён, IP-адресов, текстов сообщений и сочетаний ответов анкеты.",
+            "privacy_guarantee": "В счётчиках нет имён, IP-адресов, идентификаторов пользователей, текстов сообщений и сочетаний ответов анкеты.",
             "counters": {e: int(totals.get(e, 0)) for e in EVENTS},
             "top_viewed_cards": [{"card_id": c, "views": int(v)} for c, v in cards],
         }

@@ -152,7 +152,8 @@ class MeasureStore:
         # У учебных данных source_checked означает только сверку командой,
         # в том числе при открытии существующей демонстрационной базы в production.
         return self.require_approval and (
-            measure.is_demo or measure.verification != "source_checked" or not measure.verified_at
+            not measure.pilot_approved or measure.is_demo
+            or measure.verification != "source_checked" or not measure.verified_at
         )
 
     @staticmethod
@@ -258,7 +259,7 @@ class MeasureStore:
         if measure.status == "published":
             self.validate_for_publish(measure)
         measure = measure.model_copy(update={
-            "version": 1, "legal_state": "ok", "legal_note": None, "is_demo": True,
+            "version": 1, "legal_state": "ok", "legal_note": None, "pilot_approved": False, "is_demo": True,
         })
         with self._engine.begin() as conn:
             if self._get(conn, measure.id):
@@ -285,6 +286,12 @@ class MeasureStore:
                 )
             data = existing.model_dump()
             updates.pop("verification", None)
+            if "rules" in updates:
+                # Старые формы не передают дополнительные вопросы. Очистить их
+                # можно явно через checks={}, остальные поля PATCH сохраняются.
+                if updates["rules"] is None:
+                    raise ValueError("Укажите условия подбора.")
+                updates["rules"] = {**data["rules"], **updates["rules"]}
             if "legal_refs" in updates:
                 if updates["legal_refs"] is None:
                     raise ValueError("Укажите список привязок к закону.")
@@ -292,11 +299,14 @@ class MeasureStore:
                 refs = (self._trusted_refs(incoming, existing.legal_refs) if existing.legal_refs
                         else self._initial_refs(conn, incoming))
                 updates["legal_refs"] = [ref.model_dump() for ref in refs]
-            if self.require_approval or role == "editor":
-                # Продление срока также требует подтверждения. Иначе простая правка даты
-                # могла бы вернуть в выдачу давно устаревшие сведения.
-                if any(k != "status" and data.get(k) != v for k, v in updates.items()):
+            # Продление срока также требует подтверждения. Прежний допуск относится
+            # только к проверенному содержимому, даже при правке администратором.
+            if any(k != "status" and data.get(k) != v for k, v in updates.items()):
+                data.update(pilot_approved=False, is_demo=True)
+                if self.require_approval or role == "editor":
                     updates.update(verification="needs_expert", verified_at=None)
+                if self.require_approval and role == "admin" and existing.status == "published":
+                    updates.setdefault("status", "draft")
             data.update(updates)
             data["version"] = existing.version + 1
             data["legal_state"] = existing.legal_state
@@ -328,6 +338,7 @@ class MeasureStore:
             data = dict(row[0])
             data["version"] = existing.version + 1
             data["editor"] = editor
+            data.update(pilot_approved=False, is_demo=True)
             # Откат возвращает текст карточки, но не отменяет факт изменения закона.
             data["legal_state"] = existing.legal_state
             data["legal_note"] = existing.legal_note
@@ -377,7 +388,7 @@ class MeasureStore:
                               actor, "legal_confirm")
 
     def approve(self, measure_id: str, reviewer_name: str, expected_version: Optional[int] = None,
-                publish: bool = False, actor: str = "reviewer") -> Measure:
+                publish: bool = False, actor: str = "reviewer", *, for_pilot: bool = False) -> Measure:
         """Проверяющий подтвердил карточку по первоисточнику (и при желании сразу публикует)."""
         with self._engine.begin() as conn:
             existing = self._get(conn, measure_id)
@@ -387,16 +398,19 @@ class MeasureStore:
                 raise VersionConflict("Карточка изменилась, пока вы её проверяли. Обновите страницу.")
             if existing.legal_state != "ok":
                 raise ValueError("Сначала разберите изменение закона-источника по этой карточке.")
+            if for_pilot and expected_version is None:
+                raise ValueError("Для допуска в пилот укажите проверенную версию.")
             updated = existing.model_copy(update={
                 "verification": "source_checked", "editor": reviewer_name,
                 "verified_at": pilot_today().isoformat(), "version": existing.version + 1,
-                "is_demo": not self.require_approval,
                 "status": "published" if publish else existing.status,
+                "is_demo": False if for_pilot else existing.is_demo,
+                "pilot_approved": for_pilot or existing.pilot_approved,
             })
             if self.require_approval or updated.status == "published":
                 self.validate_for_publish(updated)
             return self._save(conn, existing, updated, "Проверяющий подтвердил карточку по первоисточнику",
-                              actor, "approve", {"published": updated.status == "published"})
+                              actor, "approve", {"published": updated.status == "published", "for_pilot": for_pilot})
 
     def reset_to_seed(self, actor: str = "editor") -> list[Measure]:
         with self._engine.begin() as conn:

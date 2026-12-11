@@ -1,7 +1,28 @@
 const SESSION_KEY = "dn_navigator_survey_v1";
 const PLAN_KEY = "dn_navigator_plan_v1";
 
+// Вопросы по конкретным мерам появляются только в плане. Тексты для изменения
+// ответа нужны и при открытии ссылки, когда сервер уже не спрашивает это поле.
+const PLAN_CHECKS = {
+  graduating: "Вы заканчиваете очную бюджетную программу в этом учебном году?",
+  continuing_budget: "После выпуска вы сразу продолжаете учиться очно на бюджете по другой программе?",
+  housing_list: "Вы включены в региональный список на получение жилья?",
+  income_confirmed: "Можете подтвердить доход не ниже МРОТ за последние 12 месяцев? Сумму указывать не нужно.",
+  previously_unemployed: "До нынешнего поиска работы вас уже признавали безработным в центре занятости?",
+};
+const CHECK_ANSWERS = {yes:"Да", no:"Нет", unknown:"Не знаю", skip:"Не хочу отвечать"};
+const DEPENDENT_CHECKS = {
+  graduating: ["continuing_budget"],
+  housing_list: ["income_confirmed"],
+  housing_status: ["housing_list", "income_confirmed"],
+  study_status: ["graduating", "continuing_budget", "previously_unemployed"],
+  employment_status: ["previously_unemployed"],
+  status: Object.keys(PLAN_CHECKS),
+  age: Object.keys(PLAN_CHECKS),
+};
+
 const DEFAULT_SURVEY = {
+  ...Object.fromEntries(Object.keys(PLAN_CHECKS).map(key=>[key,null])),
   region: null,
   registration_region: null,
   age: null,
@@ -20,6 +41,7 @@ let editorItems = [];
 let editorFilter = "all";
 
 const LABELS = {
+  ...Object.fromEntries(Object.keys(PLAN_CHECKS).map(key=>[key,CHECK_ANSWERS])),
   status: {
     grad_orphan: "Выпускник организации для детей-сирот",
     orphan: "Ребёнок-сирота / лицо из числа детей-сирот",
@@ -433,9 +455,13 @@ function applyAnswer(key, value) {
     savePlanState();
     if(key === 'age') survey.birth_month = null;
   }
+  if (changed) {
+    for(const child of DEPENDENT_CHECKS[key] || []) survey[child]=null;
+  }
   survey[key] = value;
   saveSurvey();
   if (changed && wasAnswered) trackEvent("answer_changed");
+  if (Object.hasOwn(PLAN_CHECKS,key)) return showPlan(true);
 
   if (editing) {
     // После смены региона переспрашиваем прописку; прежний ответ остаётся, пока его не заменят.
@@ -451,7 +477,7 @@ function applyAnswer(key, value) {
 }
 
 let revision = 0;
-function showPlan() {
+function showPlan(preview=false) {
   planState.finished=true;
   savePlanState();
   editing = false;
@@ -466,7 +492,7 @@ function showPlan() {
     Составляем план… <button class="text-btn" data-home>На главную</button>
   </div>`;
   window.scrollTo({ top: 0, behavior: "instant" });
-  evaluateSurvey();
+  evaluateSurvey(preview);
 }
 
 function editAnswer(key) {
@@ -475,12 +501,15 @@ function editAnswer(key) {
   goTo("question");
 }
 
-async function requestPlan(answers, preview=false) {
-  const payload = {
+function surveyPayload(answers) {
+  return {
     ...answers,
     age: typeof answers.age==="number" ? answers.age : null,
     age_response: SOFT_VALUES.includes(answers.age) ? answers.age : null
   };
+}
+async function requestPlan(answers, preview=false) {
+  const payload = surveyPayload(answers);
   const res = await fetch(preview ? "/api/evaluate?preview=true" : "/api/evaluate", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify(payload), signal: AbortSignal.timeout(preview?4500:15000)
@@ -621,12 +650,14 @@ function countedDocs(docs) {
   return docs.filter(d=>planState.docs[d]).length;
 }
 
-function renderDocList(docs, steps) {
+function renderDocList(docs, steps, visit) {
   return `<ul class="check-list">${docs.map(doc=>{
-    const visits = steps?.filter(step=>step.documents.includes(doc)).map(step=>step.where);
-    const places=steps?.length>1&&visits.length===steps.length?"Для всех визитов":visits?.join(' · ');
+    const uses = steps?.filter(step=>step.documents.includes(doc)) || [visit];
+    const conditional = uses.every(step=>step.documents_to_confirm?.includes(doc));
+    const visits = uses.map(step=>step.where);
+    const places=visit?"":steps.length>1&&visits.length===steps.length?"Для всех визитов":visits.join(' · ');
     return `<li><label><input type="checkbox" data-doc="${escapeHtml(doc)}" ${planState.docs[doc]?"checked":""}>
-      <span>${escapeHtml(doc)}${places?`<small>${escapeHtml(places)}</small>`:''}</span>
+      <span>${escapeHtml(doc)}${conditional?'<small class="confirm-doc">Сначала уточните, нужен ли документ</small>':''}${places?`<small>${escapeHtml(places)}</small>`:''}</span>
     </label></li>`;
   }).join('')}</ul>`;
 }
@@ -656,7 +687,7 @@ function renderStep(step, idx, isFirstTodo) {
         <button class="btn btn-primary prepare no-print" data-visit="${idx}">${icon("chat")} Подготовиться к визиту</button>
         ${step.documents.length ? `<div class="step-section">
           <h3>Возьмите с собой <span data-doc-count="${idx}">${countedDocs(step.documents)} из ${step.documents.length}</span></h3>
-          ${renderDocList(step.documents)}
+          ${renderDocList(step.documents, null, step)}
         </div>` : ""}
         <div class="step-section">
           <h3>Меры поддержки</h3>
@@ -683,6 +714,29 @@ function renderStep(step, idx, isFirstTodo) {
     </li>`;
 }
 
+function checkOptions(field, options=CHECK_ANSWERS) {
+  return `<div class="check-options" role="group" aria-label="${escapeHtml(PLAN_CHECKS[field])}">
+    ${Object.keys(CHECK_ANSWERS).map(value=>`<button class="btn btn-sm"
+      data-check="${field}" data-check-value="${value}" aria-pressed="${survey[field]===value}">
+      ${escapeHtml(options[value] || CHECK_ANSWERS[value])}</button>`).join('')}
+  </div>`;
+}
+
+function renderFollowUps(data) {
+  const followUps=(data.action_plan.follow_ups || []).filter(q=>Object.hasOwn(PLAN_CHECKS,q.field));
+  if(!followUps.length) return "";
+  return `<section class="plan-checks no-print" aria-label="Дополнительные вопросы">
+    ${followUps.map(q=>{
+      const titles=allItems(data).filter(i=>q.measure_ids.includes(i.measure.id)).map(i=>i.measure.title);
+      return `<div class="plan-check">
+        <div><small>Уточнение · ${escapeHtml(titles.join(", "))}</small>
+          <strong>${escapeHtml(q.question)}</strong></div>
+        ${checkOptions(q.field,q.options)}
+      </div>`;
+    }).join('')}
+  </section>`;
+}
+
 function renderAnswers() {
   return `
     <section class="plan-block plan-answers no-print" id="plan-answers" tabindex="-1">
@@ -697,6 +751,12 @@ function renderAnswers() {
           </li>`
         ).join("")}
       </ul>
+      ${Object.entries(PLAN_CHECKS).filter(([field])=>isAnswered(field)).map(([field,question])=>`
+        <details class="answered-check" data-answered="${field}">
+          <summary><span>${escapeHtml(question)}</span>
+            ${escapeHtml(formatAnswer(field,survey[field]))} · Изменить</summary>
+          ${checkOptions(field)}
+        </details>`).join('')}
       <button class="btn btn-sm btn-danger" data-action="reset">Стереть ответы и начать заново</button>
     </section>`;
 }
@@ -781,7 +841,7 @@ function renderPlan() {
         ${total?`
               <div class="share-box no-print" id="share-box" hidden>
                 <p><strong>Как показать план человеку, которому вы доверяете</strong></p>
-                <p class="muted-text">Внимание! В ссылке видны все ваши ответы, включая статус. Любой, кто получит ссылку, сможет увидеть их. При открытии сайт заново запросит подбор. В файле будет план без отдельного списка ответов.</p>
+                <p class="muted-text">Внимание! В ссылке видны все ваши ответы, включая статус и ответы на дополнительные вопросы. Любой, кто получит ссылку, сможет увидеть их. При открытии сайт заново запросит подбор. В файле будет план без отдельного списка ответов.</p>
                 <div class="share-actions">
                   <button class="btn btn-sm" data-action="copy-link">Скопировать ссылку на план</button>
                   <button class="btn btn-sm" data-action="download">Скачать план файлом</button>
@@ -794,6 +854,7 @@ function renderPlan() {
         }
         ${notices}
         ${refine}
+        ${renderFollowUps(data)}
       </div>
       <div class="plan-toolbar no-print">
         ${total?`<button class="text-btn" data-dialog="matches">Все меры плана (${total})</button>`:'<button class="text-btn" data-catalog>Смотреть все меры</button>'}
@@ -852,7 +913,7 @@ function renderPlan() {
 
 function shareLink() {
   const answers = {};
-  [...STEPS.map((s) => s.key), "birth_month"].forEach((k) => {
+  Object.keys(DEFAULT_SURVEY).forEach((k) => {
     if (survey[k] !== null && survey[k] !== undefined) answers[k] = survey[k];
   });
   const packed = btoa(unescape(encodeURIComponent(JSON.stringify(answers))))
@@ -914,7 +975,7 @@ function planToText(data) {
     [...new Set(s.items.map((it) => it.registration_note).filter(Boolean))].forEach((n) => lines.push(`Важно: ${n}`));
     if (s.documents.length) {
       lines.push("Возьмите с собой:");
-      s.documents.forEach((d) => lines.push(`  [ ] ${d}`));
+      s.documents.forEach((d) => lines.push(`  [ ] ${d}${s.documents_to_confirm?.includes(d)?" (уточнить, нужен ли документ)":""}`));
     }
     const clarify = stepClarify(s);
     if (clarify.length) {
@@ -989,6 +1050,9 @@ navRoot().addEventListener("click", (e) => {
     revision++;
     currentStep=Number(el.dataset.jump);
     return goTo("question");
+  }
+  if (el.dataset.check && Object.hasOwn(PLAN_CHECKS,el.dataset.check) && Object.hasOwn(CHECK_ANSWERS,el.dataset.checkValue)) {
+    return applyAnswer(el.dataset.check,el.dataset.checkValue);
   }
   if (el.dataset.val !== undefined) return applyAnswer(step.key, el.dataset.val);
   if (el.dataset.age !== undefined) return applyAnswer("age", Number(el.dataset.age));
@@ -1408,6 +1472,7 @@ async function loadReviewQueue() {
   staffHidden = new Set(data.items.filter(item => item.hidden_from_users).map(item => item.id));
   staffRole = me.role;
   const reviewer = staffRole !== "editor";
+  if(document.querySelector(".pilot-quality").open) loadPilotQuality();
   byId("btn-reset-db").hidden = !demoMode || staffRole !== "admin";
   const roleName = { editor: "редактор", reviewer: "проверяющий (юрист)", admin: "администратор" }[me.role];
   const sync = data.legal_sync;
@@ -1439,7 +1504,7 @@ async function loadReviewQueue() {
         <strong>${escapeHtml(i.title)}</strong>${i.hidden_from_users ? ' <span class="badge badge-danger">Скрыта</span>' : ""}
         ${i.reasons.map((r) => `<div>— ${escapeHtml(r.text)}</div>`).join("")}
         ${i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm" data-legal-diff="${escapeHtml(i.id)}">Что изменилось</button> ${reviewer ? `<button class="btn btn-sm btn-primary" data-legal-ack="${escapeHtml(i.id)}" data-version="${i.version}">Проверено, карточка верна</button>` : ""}<div data-diff-for="${escapeHtml(i.id)}"></div>` : ""}
-        ${reviewer && i.reasons.some((r) => r.code === "awaiting_approval" || r.code === "needs_expert") && !i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm btn-primary" data-approve="${escapeHtml(i.id)}" data-version="${i.version}" data-publish="${i.reasons.some((r) => r.code === "awaiting_approval")}">Подтвердить по первоисточнику${i.reasons.some((r) => r.code === "awaiting_approval") ? " и опубликовать" : ""}</button>` : ""}
+        ${reviewer && i.reasons.some((r) => r.code === "awaiting_approval" || r.code === "needs_expert") && !i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm btn-primary" data-approve="${escapeHtml(i.id)}" data-pilot="${Boolean(data.pilot_only)}" data-version="${i.version}" data-publish="${i.reasons.some((r) => r.code === "awaiting_approval")}">${data.pilot_only?"Допустить к пилоту":"Подтвердить по первоисточнику"}${i.reasons.some((r) => r.code === "awaiting_approval") ? " и опубликовать" : ""}</button>` : ""}
       </div>
       <button class="btn btn-sm" data-review-edit="${escapeHtml(i.id)}">Проверить</button></div>`
     )
@@ -1473,11 +1538,13 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
   }
   const approveBtn = e.target.closest("[data-approve]");
   if (approveBtn) {
-    if(!confirm("Вы проверили условия, документы и ссылки по первоисточнику и подтверждаете эту версию?")) return;
+    const pilot = approveBtn.dataset.pilot === "true";
+    if(!confirm(pilot ? "Условия, документы и источники этой версии проверены? После допуска карточка станет доступна участникам пилота." :
+      "Вы проверили условия, документы и ссылки по первоисточнику и подтверждаете эту версию?")) return;
     const res = await editorFetch(`/api/editor/measures/${approveBtn.dataset.approve}/approve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expected_version: Number(approveBtn.dataset.version), publish: approveBtn.dataset.publish === "true" }),
+      body: JSON.stringify({ for_pilot: pilot, expected_version: Number(approveBtn.dataset.version), publish: approveBtn.dataset.publish === "true" }),
     });
     if (!res.ok) alert((await res.json()).detail);
     await loadEditorMeasures();

@@ -20,7 +20,9 @@ from sqlalchemy.engine import Engine
 
 from app import db
 from app.config import pilot_today
-from app.engine import SUPPORTED_REGIONS, UNKNOWN_VALUES, clarify_causes, evaluate_measures, is_expired
+from app.engine import (
+    QUESTION_BY_FIELD, SUPPORTED_REGIONS, UNKNOWN_VALUES, clarify_causes, evaluate_measures, is_expired,
+)
 from app.models import EvaluationResponse, Measure, SurveyInput
 
 log = logging.getLogger("navigator")
@@ -54,8 +56,11 @@ FUNNEL_LABELS = {
 # Причина «нужно уточнить», которая не связана с пропущенным ответом.
 AGE_RETAINED = "age_retained"
 AGE_BOUNDARY = "age_boundary"
-CAUSE_LABELS = {**FIELD_LABELS, AGE_RETAINED: "Возраст выше порога (право могло сохраниться)",
-                AGE_BOUNDARY: "Возрастная граница меры"}
+CAUSE_LABELS = {
+    **QUESTION_BY_FIELD, **FIELD_LABELS,
+    AGE_RETAINED: "Возраст выше порога (право могло сохраниться)",
+    AGE_BOUNDARY: "Возрастная граница меры",
+}
 
 REGION_OTHER = "other"                  # текст не из перечня субъектов РФ
 REGION_NOT_SPECIFIED = "not_specified"  # «не знаю» / «не хочу отвечать»
@@ -122,7 +127,7 @@ _VOCAB: dict[str, tuple[set[str], set[str]]] = {
 }
 _CARD_VOCAB: dict[str, set[str]] = {
     "measure": {"matched", "clarify"},
-    "cause": {*FIELDS, AGE_RETAINED, AGE_BOUNDARY},
+    "cause": set(CAUSE_LABELS),
     "lost": set(LOST_REASONS),
     "card": set(CARD_EVENTS.values()),
     "report": set(REPORT_REASONS),

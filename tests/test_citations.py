@@ -105,7 +105,7 @@ def test_backed_or_non_legal_text_is_allowed(text):
 def test_all_public_free_text_fields_are_scanned():
     public = set(Measure.model_fields) - {
         "id", "category", "scope", "regions", "requires_registration_region", "rules", "status", "version",
-        "priority", "is_demo", "data_collected_at", "verified_at", "next_review_at", "verification",
+        "priority", "is_demo", "pilot_approved", "data_collected_at", "verified_at", "next_review_at", "verification",
         "legal_refs", "legal_state", "legal_note", "official_source", "instruction_url",
     }
     assert public <= set(FREE_TEXT_FIELDS), public - set(FREE_TEXT_FIELDS)

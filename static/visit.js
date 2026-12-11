@@ -172,31 +172,33 @@ function compareSituations() {
     changes.textContent='Сравниваем условия…';
     try {
       const alternative={...survey,...cases[select.value][1]};
-      const [base,next]=await Promise.all([requestPlan(survey,true), requestPlan(alternative,true)]);
+      const response=await fetch('/api/simulate',{
+        method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(10000),
+        body:JSON.stringify({before:surveyPayload(survey),after:surveyPayload(alternative)})
+      });
+      if(!response.ok)throw Error();
+      const result=await response.json();
       if(seq!==version) return;
-      if(base.audit.ruleset_version!==next.audit.ruleset_version) throw Error();
-      const before=new Map(allItems(base).map(it=>[it.measure.id,it]));
-      const after=new Map(allItems(next).map(it=>[it.measure.id,it]));
       const groups=[
-        ['Появятся в подборе', [...after.values()].filter(it=>!before.has(it.measure.id))],
-        ['Изменится совпадение', [...after.values()].filter(it=>before.has(it.measure.id)&&before.get(it.measure.id).match_level!==it.match_level)],
-        ['Выйдут из подбора', [...before.values()].filter(it=>!after.has(it.measure.id))],
+        ['Появятся в подборе', result.changes.filter(c=>c.before.level==='excluded')],
+        ['Изменится совпадение', result.changes.filter(c=>c.before.level!=='excluded' && c.after.level!=='excluded' && c.before.level!==c.after.level)],
+        ['Выйдут из подбора', result.changes.filter(c=>c.after.level==='excluded')],
+        ['Изменятся условия для уточнения', result.changes.filter(c=>c.before.level===c.after.level)]
       ];
-      changes.innerHTML = next.contradictions.map(c=>`<p class="alert alert-warn">${escapeHtml(c)}</p>`).join('')
-        +`<div class="compare-numbers">
-          <div>Сейчас <b>${before.size} ${pluralRu(before.size,"мера","меры","мер")}</b>
-            <small>Нужно уточнить · ${base.needs_clarification.length}</small></div>
-          ${icon('arrow')}
-          <div>После изменения <b>${after.size} ${pluralRu(after.size,"мера","меры","мер")}</b>
-            <small>Нужно уточнить · ${next.needs_clarification.length}</small></div>
-        </div>`;
+      const totals=(title,summary)=>{
+        const count=summary.matched+summary.clarify;
+        return `<div>${title} <b>${count} ${pluralRu(count,"мера","меры","мер")}</b>
+          <small>Нужно уточнить · ${summary.clarify}</small></div>`;
+      };
+      changes.innerHTML = result.contradictions.map(c=>`<p class="alert alert-warn">${escapeHtml(c)}</p>`).join('')
+        +`<div class="compare-numbers">${totals("Сейчас",result.before)}${icon('arrow')}${totals("После изменения",result.after)}</div>`;
       for (const [heading,items] of groups) {
         if(!items.length) continue;
-        changes.innerHTML+=`<h4>${heading} · ${items.length}</h4>`+items.map(it=>{
-          const reason=next.excluded.find(x=>x.id===it.measure.id)?.reason ||
-            it.missing_or_clarify[0] || it.reasons.at(-1);
-          return `<div class="change"><strong>${escapeHtml(it.measure.title)}</strong>
-            <p>${after.has(it.measure.id)?(it.match_level==='matched'?'Совпало по ответам. ':'Нужно уточнить. '):''}${escapeHtml(reason)}</p></div>`;
+        changes.innerHTML+=`<h4>${heading} · ${items.length}</h4>`+items.map(({after})=>{
+          const reason=after.reason || after.clarify?.[0] || after.where;
+          const state=after.level==='excluded'?'':after.level==='matched'?'Совпало по ответам. ':'Нужно уточнить. ';
+          return `<div class="change"><strong>${escapeHtml(after.title)}</strong>
+            <p>${state}${escapeHtml(reason)}</p></div>`;
         }).join('');
       }
       if(!groups.some(([,items])=>items.length)) changes.innerHTML+='<p>Список мер и совпадения по анкете останутся прежними.</p>';

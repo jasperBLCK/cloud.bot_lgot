@@ -32,7 +32,7 @@ def test_catalog_is_officially_sourced_and_does_not_count_as_a_survey():
 
 
 def test_production_publication_requires_explicit_review_even_for_old_demo_data():
-    client, _ = make_client()
+    client, _ = make_client(app_env="production")
     editor = _new_staff(client, "edition", "editor")
     reviewer = _new_staff(client, "review", "reviewer")
     queue = client.get("/api/editor/review-queue", headers=editor).json()["items"]
@@ -43,7 +43,8 @@ def test_production_publication_requires_explicit_review_even_for_old_demo_data(
     assert not result["action_plan"]["deadlines"] and not result["excluded"]
 
     assert client.post(PATH + "/approve", headers=editor, json={"publish": True}).status_code == 403
-    response = client.post(PATH + "/approve", headers=reviewer, json={"publish": True})
+    response = client.post(PATH + "/approve", headers=reviewer, json={
+        "publish": True, "for_pilot": True, "expected_version": client.app.state.store.get(CARD).version})
     assert response.status_code == 200, response.text
     card = response.json()
     assert not card["is_demo"] and card["verified_at"] == pilot_today().isoformat()
@@ -56,14 +57,15 @@ def test_production_publication_requires_explicit_review_even_for_old_demo_data(
                                                    "verification": "source_checked", "verified_at": "2026-12-11"}).json()
     assert not draft["verified_at"] and draft["verification"] == "needs_expert"
     assert not catalog(client)
-    assert client.post(PATH + "/approve", headers=reviewer, json={"publish": True}).status_code == 200
+    assert client.post(PATH + "/approve", headers=reviewer, json={
+        "publish": True, "for_pilot": True, "expected_version": draft["version"]}).status_code == 200
     assert catalog(client)[CARD]["measure"]["title"] == "Новая редакция"
     assert client.post(PATH + "/rollback/1", headers=reviewer).json()["status"] == "draft"
     assert not catalog(client)
 
 
 def test_production_creation_cannot_skip_review_or_use_unverified_second_basis():
-    client, _ = make_client()
+    client, _ = make_client(app_env="production")
     card = client.app.state.store.get(CARD).model_dump()
     card.update(id="new-card", verification="source_checked", is_demo=False)
     assert client.post("/api/editor/measures", headers=H, json=card).status_code == 403
@@ -77,7 +79,8 @@ def test_production_creation_cannot_skip_review_or_use_unverified_second_basis()
     assert not catalog(client)
     edited = client.patch("/api/editor/measures/new-card", headers=H, json={"legal_refs": card["legal_refs"][:1]})
     assert edited.status_code == 200 and not catalog(client)
-    approved = client.post("/api/editor/measures/new-card/approve", headers=H, json={"publish": True})
+    approved = client.post("/api/editor/measures/new-card/approve", headers=H, json={
+        "publish": True, "for_pilot": True, "expected_version": edited.json()["version"]})
     assert approved.status_code == 200 and set(catalog(client)) == {"new-card"}
 
 

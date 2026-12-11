@@ -47,14 +47,14 @@ function glassRenderer(canvas, full = false) {
     float k = .50+.30*sin(5.*roll+2.*r+.6*t)+.18*shimmer;
     float rim = peak(view-.435-.035*shimmer,6.)*(.25+.75*k)
               + peak(view-.16,11.)*(.6-.4*shimmer);
-    vec3 lightIce = mix(vec3(.875,.970,1.),vec3(.56,.85,1.),.61*r*r+.22*sin(3.*p.x-3.*p.y+t*.4)+.065*glass);
-    vec3 color=mix(lightIce,vec3(.015,.39,.86),rim*.96);
-    color=mix(color,vec3(.005,.135,.53),peak(view-.32-.035*noise,19.)*edge*max(0.,cos(roll*5.-.1*t)));
+    vec3 lightIce = mix(vec3(.847,.984,.997),vec3(.46,.886,.938),.61*r*r+.22*sin(3.*p.x-3.*p.y+t*.4)+.065*glass);
+    vec3 color=mix(lightIce,vec3(.158,.651,.746),rim*.66);
+    color=mix(color,vec3(.035,.313,.39),peak(view-.32-.035*noise,19.)*edge*max(0.,cos(roll*5.-.1*t)));
     float darkArc = peak(view-.195-.04*shimmer,45.)*(.4+.28*cos(roll*7.+t*.55));
-    color=mix(color,vec3(.04,.32,.72),darkArc);
-    color=mix(color,vec3(.04,.19,.52)+vec3(.04,.20,.38)*k,night*.78);
+    color=mix(color,vec3(.055,.455,.54),darkArc);
+    color=mix(color,vec3(.01,.205,.28)+vec3(.01,.235,.25)*k,night*.78);
     // Wide softbox, narrow strips reflected at grazing angles, and inner caustic.
-    float soft = peak(ray.x*.63+ray.y-.81+.06*sin(t*.4),5.)*.46;
+    float soft = peak(ray.x*.63+ray.y-.81+.06*sin(t*.4),5.)*.38;
     float arc = view-.26-.05*cos(3.*roll+t*.33)-.014*noise;
     float gloss = shine(arc,115.)*.69+shine(arc-.055,68.)*.46+
          peak(view-.478-.064*shimmer,20.)*k*.72 +
@@ -66,13 +66,13 @@ function glassRenderer(canvas, full = false) {
     color = mix(color,white,clamp(lumen*(1.-night*.38),0.,1.));
     float line = shine(d,75.)+.56*shine(d+.054,125.)+.38*shine(d-.048,170.);
     float power = .50+.41*edge+.23*cos(10.*p.x+latitude*6.+t*.54);
-    color=mix(color,vec3(.02,.46,.88),power*(.35*peak(d+.025,43.)+.14*peak(d-.081,32.)));
+    color=mix(color,vec3(.015,.565,.67),power*(.35*peak(d+.025,43.)+.14*peak(d-.081,32.)));
     color+=vec3(.08,.035,.01)*power*cut;
     color=mix(color,white,clamp((line+.25*peak(d,12.))*power,0.,1.)*(1.-night*.48));
     float halo = shine(r-.984,490.)*.86 + shine(r-.94+.007*shimmer,310.)*.38;
     color=mix(color,white,halo);
-    color=mix(color,mix(vec3(.92,.98,1.),vec3(.045,.13,.31),night),.56*(1.-smoothstep(.15,.80,r)));
-    color=mix(color,vec3(.025,.095,.26),.54*night*(1.-smoothstep(.41,.84,r)));
+    color=mix(color,mix(vec3(.75,.963,.989),vec3(.01,.17,.23),night),.56*(1.-smoothstep(.15,.80,r)));
+    color=mix(color,vec3(.014,.116,.16),.54*night*(1.-smoothstep(.41,.84,r)));
     gl_FragColor=vec4(color,1.);
   }`);
   gl.linkProgram(program);

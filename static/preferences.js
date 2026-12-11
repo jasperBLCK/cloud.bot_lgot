@@ -15,7 +15,7 @@ const displayPrefs = (() => {
     root.dataset.theme=dark?"dark":"light";
     root.dataset.size=values.size;
     root.dataset.motion=motion.matches || values.reduce?"reduce":"full";
-    document.querySelector('meta[name="theme-color"]').content=dark?"#10151b":"#f4f5ef";
+    document.querySelector('meta[name="theme-color"]').content=dark?"#0e191d":"#f4f6f7";
     document.querySelectorAll('[data-pref] button').forEach(button=>{
       button.setAttribute('aria-pressed',String(values[button.parentElement.dataset.pref]===button.value));
     });

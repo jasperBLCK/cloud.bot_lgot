@@ -1,7 +1,7 @@
 /* Кабинет фонда */
 .staff {
-  width: min(100% - clamp(32px, 7vw, 80px), 1280px);
-  margin: clamp(24px, 4vw, 64px) auto 80px;
+  width: calc(100% - var(--gutter)*2);
+  margin: clamp(20px, 2.5vw, 40px) auto 80px;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
@@ -32,8 +32,7 @@
   display:grid;
   grid-template-columns:1fr .95fr;
   align-items:center;
-  max-width:1040px;
-  margin:clamp(32px,7vw,88px) auto;
+  margin:24px auto;
   padding:12px;
   border-radius:40px;
   background:var(--surface);
@@ -63,8 +62,8 @@
   border-radius:50%;
   border:1px solid rgb(255 255 255 / .35);
 }
-.staff-art::after {width:86%;border-color:var(--lime)}
-.staff-art img {width:78%;z-index:1;position:relative}
+.staff-art::after {width:86%;border-color:var(--ice)}
+.staff-art img {width:min(68%,460px);z-index:1;position:relative}
 .staff-queue {margin:32px 0 40px;padding-block:20px}
 .queue-open {
   display:flex;
@@ -83,7 +82,7 @@
 .queue-open [data-icon=shield] {color:var(--brand)}
 .queue-open [data-icon=down] {transition:transform .3s ease}
 .queue-open[aria-expanded=true] [data-icon=down] {transform:rotate(180deg)}
-#queue-count {background:var(--lime);color:var(--on-lime);font-size:.875rem;padding:4px 10px;border-radius:99px}
+#queue-count {background:var(--ice);color:var(--on-ice);font-size:.875rem;padding:4px 10px;border-radius:99px}
 #review-queue {margin-top:20px}
 #review-queue .test-row > div > div {margin-top:4px;color:var(--muted)}
 #review-queue .test-row .btn {margin-top:8px}
@@ -94,7 +93,7 @@
 #editor-search {width:20rem;min-width:0}
 #editor-filters {margin:20px 0}
 #editor-filters .btn {border-radius:99px}
-#editor-filters .btn[aria-pressed=true] {background:var(--lime);color:var(--on-lime);border-color:transparent}
+#editor-filters .btn[aria-pressed=true] {background:var(--ice);color:var(--on-ice);border-color:transparent}
 #editor-filters .btn[aria-pressed=true]::before {content:"";width:.35em;height:.64em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:3px}
 #editor-filters span {font-weight:400}
 .editor-table {width:100%;border-collapse:collapse;table-layout:fixed;text-align:left}
@@ -205,3 +204,16 @@
   #editor-form .form-actions {bottom:0;padding:12px 0}
   #editor-form :is(button,input,textarea,select,summary) {scroll-margin-block:96px}
 }
+
+/* Сначала проверка правил, затем решение проверяющего. */
+.pilot-quality{margin-top:16px;border-top:1px solid var(--line);padding-top:8px}
+.pilot-quality summary,#rules-impact summary{font-weight:550;min-height:44px;padding-block:12px;color:var(--brand)}
+.pilot-quality #quality-summary,#rules-impact{padding:16px;background:var(--info-bg);color:var(--info);border-radius:16px}
+#quality-summary ul,#rules-impact ul{list-style:none;padding:0;max-height:40dvh;overflow:auto;margin-top:12px}
+#quality-summary li,#rules-impact li{border-top:1px solid color-mix(in srgb,var(--info) 20%,transparent);padding:12px 0}
+#quality-summary li span{font-weight:580}
+#quality-summary p,#rules-impact p{font-size:.94rem;margin:4px 0}
+#rules-impact li strong{display:block;font-weight:560}
+#rules-impact details{background:transparent}
+.check-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:16px;padding-top:12px}
+.check-fields label{display:grid;align-content:end;gap:6px;min-width:0}
