@@ -379,10 +379,8 @@ function applyAnswer(key, value) {
   if (changed && wasAnswered) trackEvent("answer_changed");
 
   if (editing) {
-    // Варианты прописки зависят от региона: после смены региона переспрашиваем и её.
+    // После смены региона переспрашиваем прописку; прежний ответ остаётся, пока его не заменят.
     if (key === "region" && changed) {
-      survey.registration_region = null;
-      saveSurvey();
       currentStep = STEPS.findIndex((s) => s.key === "registration_region");
       goTo("question");
       return;
@@ -768,7 +766,7 @@ function renderPlan() {
       </div>
 
       <aside class="plan-side">
-        ${total ? renderDeadlines(plan) : ""}
+        ${total || plan.deadlines.length ? renderDeadlines(plan) : ""}
         ${renderAnswers()}
         <button class="link-btn no-print" id="btn-glossary-plan" data-action="glossary">Словарь: что значат слова из плана</button>
       </aside>
@@ -830,6 +828,7 @@ function planToText(data) {
       lines.push(`  - ${it.title} (${it.match_level === "matched" ? "подходит по ответам" : "нужно уточнить"})`);
       if (it.deadline_note) lines.push(`    Сроки: ${it.deadline_note}`);
     });
+    [...new Set(s.items.map((it) => it.registration_note).filter(Boolean))].forEach((n) => lines.push(`Важно: ${n}`));
     if (s.documents.length) {
       lines.push("Возьмите с собой:");
       s.documents.forEach((d) => lines.push(`  [ ] ${d}`));
@@ -1656,6 +1655,8 @@ if (sharedSurvey) {
   survey = sharedSurvey;
   saveSurvey();
   sharedNotice = true;
+  // Убираем ответы из адреса: иначе перезагрузка сотрёт правки, сделанные после открытия ссылки
+  history.replaceState(null, "", location.pathname + location.search);
 }
 if (surveyComplete()) {
   showPlan();
