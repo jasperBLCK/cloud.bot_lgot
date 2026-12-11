@@ -1025,7 +1025,7 @@ function openEditorForm(mode, item = null) {
   document.getElementById("ef-amount").value = item ? item.amount_or_calc : "";
   document.getElementById("ef-source-title").value = item ? item.official_source.title : "";
   document.getElementById("ef-source-url").value = item ? item.official_source.url : "https://";
-  legalRefsField().value = formatLegalRefs(item ? item.legal_refs : []);
+  legalRefsField().value = legalRefsField().dataset.initial = formatLegalRefs(item ? item.legal_refs : []);
   document.getElementById("ef-verified").value = item ? item.verified_at || "" : new Date().toISOString().slice(0, 10);
   document.getElementById("ef-next-review").value = item ? item.next_review_at || "" : "2027-06-01";
   document.getElementById("ef-editor").value = item ? item.editor : "Эксперт фонда";
@@ -1063,12 +1063,18 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
       title: document.getElementById("ef-source-title").value.trim(),
       url: document.getElementById("ef-source-url").value.trim(),
     },
-    legal_refs: parseLegalRefs(legalRefsField().value),
     verified_at: document.getElementById("ef-verified").value || null,
     next_review_at: document.getElementById("ef-next-review").value || null,
     editor: document.getElementById("ef-editor").value.trim(),
     status: document.getElementById("ef-status").value,
   };
+
+  // Привязки отправляем, только если их правили: иначе сохранение даты проверки
+  // выглядело бы как изменение содержания карточки.
+  const refsField = legalRefsField();
+  if (mode === "create" || refsField.value.trim() !== refsField.dataset.initial) {
+    body.legal_refs = parseLegalRefs(refsField.value);
+  }
 
   let res;
   if (mode === "create") {
