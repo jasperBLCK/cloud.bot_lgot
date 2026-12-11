@@ -489,6 +489,33 @@ function renderMeasureCard(item) {
   `;
 }
 
+// Привязки карточки к закону в форме редактора: «159-FZ/8/1, 565-FZ/47, SMOL-89-Z/*»
+// (акт/статья/пункт; пункт необязателен). Без привязки карточку нельзя опубликовать.
+function legalRefsField() {
+  let input = document.getElementById("ef-legal-refs");
+  if (!input) {
+    const field = document.createElement("div");
+    field.className = "form-field";
+    field.innerHTML = `<label for="ef-legal-refs">Привязка к закону: акт/статья/пункт через запятую (например, 159-FZ/8/1)</label>
+      <input type="text" id="ef-legal-refs" placeholder="159-FZ/8/1, 565-FZ/47" />`;
+    document.getElementById("ef-source-url").closest(".form-field").after(field);
+    input = field.querySelector("input");
+  }
+  return input;
+}
+
+function formatLegalRefs(refs) {
+  return (refs || []).map((r) => [r.act_id, r.article, r.clause].filter(Boolean).join("/")).join(", ");
+}
+
+function parseLegalRefs(text) {
+  return text
+    .split(",")
+    .map((part) => part.trim().split("/").map((x) => x.trim()))
+    .filter((p) => p[0] && p[1])
+    .map(([act_id, article, clause]) => ({ act_id, article, clause: clause || null }));
+}
+
 // Юридический блок карточки. Показывает только то, что сервер собрал из сверенных привязок
 // (item.legal_basis); текст, введённый редактором, сюда не попадает.
 function renderLegalCitation(c) {
@@ -998,6 +1025,7 @@ function openEditorForm(mode, item = null) {
   document.getElementById("ef-amount").value = item ? item.amount_or_calc : "";
   document.getElementById("ef-source-title").value = item ? item.official_source.title : "";
   document.getElementById("ef-source-url").value = item ? item.official_source.url : "https://";
+  legalRefsField().value = formatLegalRefs(item ? item.legal_refs : []);
   document.getElementById("ef-verified").value = item ? item.verified_at || "" : new Date().toISOString().slice(0, 10);
   document.getElementById("ef-next-review").value = item ? item.next_review_at || "" : "2027-06-01";
   document.getElementById("ef-editor").value = item ? item.editor : "Эксперт фонда";
@@ -1035,6 +1063,7 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
       title: document.getElementById("ef-source-title").value.trim(),
       url: document.getElementById("ef-source-url").value.trim(),
     },
+    legal_refs: parseLegalRefs(legalRefsField().value),
     verified_at: document.getElementById("ef-verified").value || null,
     next_review_at: document.getElementById("ef-next-review").value || null,
     editor: document.getElementById("ef-editor").value.trim(),
