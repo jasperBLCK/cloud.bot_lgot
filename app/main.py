@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from app.accounts import Principal, StaffDirectory
 from app.analytics import AnonymizedAnalytics
-from app.config import Settings, load_settings
+from app.config import DEMO_EDITOR_PIN, Settings, load_settings, pilot_today
 from app.db import make_engine
 from app.citations import build_citations, publication_problems
 from app.demand import DemandMap
@@ -56,7 +56,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     settings = settings or load_settings()
     log = setup_logging()
     engine = make_engine(settings.database_url)
-    store = MeasureStore(engine)
+    store = MeasureStore(engine, require_approval=not settings.is_demo)
     analytics = AnonymizedAnalytics(engine)
     demand = DemandMap(engine)
     staff = StaffDirectory(engine, settings.staff_token_ttl_days)
@@ -105,9 +105,10 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         response.headers["X-Request-Id"] = request_id
         if path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
-            # В лог не попадают ни тело запроса, ни адрес клиента — только техническая информация.
+            # В URL могут быть логины и произвольный текст. Записываем только шаблон маршрута.
+            route = request.scope.get("route")
             log.info("request", extra={"fields": {
-                "request_id": request_id, "method": request.method, "path": path,
+                "request_id": request_id, "method": request.method, "path": getattr(route, "path", "/api/*"),
                 "status": response.status_code, "ms": round((time.perf_counter() - started) * 1000, 1),
             }})
         return response
@@ -168,7 +169,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     @app.get("/api/health")
     @app.get("/api/health/live")
     def live() -> dict:
-        return {"status": "ok", "today": date.today().isoformat()}
+        return {"status": "ok", "today": pilot_today().isoformat()}
 
     @app.get("/api/health/ready")
     def ready():
@@ -183,22 +184,38 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
         cfg = {
             "supported_regions": SUPPORTED_REGIONS,
             "demo_regions": ["Смоленская область", "Ярославская область", "Москва", "Новосибирская область", "Другой регион"],
-            "today": date.today().isoformat(),
+            "today": pilot_today().isoformat(),
             "environment": settings.app_env,
+            "demo": settings.is_demo,
         }
-        if settings.is_demo:
-            cfg["editor_demo_hint"] = "Для демо-доступа в кабинет редактора используйте PIN: detinashi2026"
+        if settings.is_demo and token_matches(DEMO_EDITOR_PIN, settings.editor_token_sha256):
+            cfg["editor_demo_hint"] = f"Для демо-доступа в кабинет редактора используйте PIN: {DEMO_EDITOR_PIN}"
         return cfg
 
     # --- пользовательские ---
 
-    @app.post("/api/evaluate", response_model=EvaluationResponse)
-    def evaluate(survey: SurveyInput) -> EvaluationResponse:
-        measures = store.list_all()
-        result = evaluate_measures(
-            measures, survey, ruleset_version=store.ruleset_version(),
+    def public_measures() -> list[Measure]:
+        return [m for m in store.list_all() if not store.needs_approval(m)]
+
+    def select_cards(measures: list[Measure], survey: SurveyInput, *, catalog: bool = False) -> EvaluationResponse:
+        return evaluate_measures(
+            measures, survey, ruleset_version=store.ruleset_version(), catalog=catalog,
             legal_basis=lambda m: build_citations(m, legal.snapshot),
         )
+
+    @app.get("/api/catalog")
+    def catalog() -> dict:
+        """Без анкеты, без регистрации завершения опроса и без заявления о соответствии условиям."""
+        result = select_cards(public_measures(), SurveyInput(), catalog=True)
+        return {"items": result.needs_clarification}
+
+    @app.post("/api/evaluate", response_model=EvaluationResponse)
+    def evaluate(survey: SurveyInput, preview: bool = False) -> EvaluationResponse:
+        measures = public_measures()
+        result = select_cards(measures, survey)
+        # Уточнение анкеты и моделирование другой ситуации не считаются новыми анкетами.
+        if preview:
+            return result
         demand.record_evaluation(survey, result, measures)
         analytics.track(AnalyticsEventInput(event="survey_completed"))
         if not result.supported_region:
@@ -209,7 +226,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     @app.post("/api/analytics/event")
     def track_event(payload: AnalyticsEventInput) -> dict[str, str]:
-        card_ids = {m.id for m in store.list_all()} if payload.card_id else set()
+        card_ids = {m.id for m in public_measures() if m.status == "published"} if payload.card_id else set()
         if payload.card_id not in card_ids:
             # card_id приходит от клиента строкой: в счётчики попадает только номер существующей карточки.
             payload = payload.model_copy(update={"card_id": None})
@@ -221,7 +238,10 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     @app.post("/api/feedback/error")
     def report_error(report: ErrorReportInput) -> dict:
-        demand.record_report(report.card_id, report.reason, [m.id for m in store.list_all()])
+        card = store.get(report.card_id)
+        if card is None or card.status != "published" or store.needs_approval(card):
+            raise HTTPException(status_code=404, detail="Карточка недоступна.")
+        demand.record_report(report.card_id, report.reason, [card.id])
         return {"status": "received", "report": analytics.report_error(report)}
 
     @app.get("/api/analytics/summary")
@@ -232,11 +252,12 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     @app.get("/api/editor/measures")
     def editor_list_measures(_: Principal = Depends(require_editor)) -> dict:
-        today = date.today()
+        today = pilot_today()
         items = []
         for m in store.list_all():
             d = m.model_dump()
             d["is_expired"] = is_expired(m, today)
+            d["needs_approval"] = store.needs_approval(m)
             items.append(d)
         return {"today": today.isoformat(), "items": items}
 
@@ -253,6 +274,17 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     def editor_approve_measure(measure_id: str, body: ApproveInput,
                                who: Principal = Depends(require_reviewer)) -> Measure:
         """Юрист подтверждает карточку по первоисточнику; без этого редактор не может её опубликовать."""
+        if store.require_approval:
+            card = store.get(measure_id)
+            if not card:
+                raise HTTPException(status_code=404, detail="Карточка не найдена.")
+            if body.expected_version is None:
+                body.expected_version = card.version
+            basis = build_citations(card, legal.snapshot)
+            if len(basis) != len(card.legal_refs) or any(
+                ref.clause != citation.clause for ref, citation in zip(card.legal_refs, basis)
+            ):
+                raise HTTPException(status_code=400, detail="Сначала сверьте все статьи и пункты с первоисточником.")
         return editor_errors(lambda: store.approve(measure_id, who.name, body.expected_version, body.publish,
                                                    actor=who.login))
 
@@ -270,7 +302,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     @app.get("/api/editor/review-queue")
     def editor_review_queue(_: Principal = Depends(require_editor)) -> dict:
         """Всё, что требует внимания редактора, одним списком и по убыванию срочности."""
-        today = date.today()
+        today = pilot_today()
         reports = analytics.open_reports()
         by_card: dict[str, int] = {}
         for r in reports:
@@ -283,7 +315,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             if m.legal_state != "ok":
                 reasons.append({"code": "law_changed", "urgency": 0, "text": m.legal_note or "Изменился закон-источник."})
             unconfirmed = publication_problems(m) if m.status == "published" else []
-            if m.status == "published" and not unconfirmed and not build_citations(m, legal.snapshot):
+            if m.status == "published" and not unconfirmed and len(build_citations(m, legal.snapshot)) != len(m.legal_refs):
                 unconfirmed = ["Привязка к закону ещё не сверена с официальным текстом: запустите сверку."]
             if unconfirmed:
                 reasons.append({"code": "legal_unconfirmed", "urgency": 0,
@@ -296,14 +328,16 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
                 days = (date.fromisoformat(m.next_review_at) - today).days
                 if days <= REVIEW_SOON_DAYS:
                     reasons.append({"code": "review_soon", "urgency": 3, "text": f"До плановой проверки {days} дн."})
-            if m.status == "draft" and m.verification == "needs_expert":
+            needs_approval = store.needs_approval(m)
+            if m.status == "draft" and (m.verification == "needs_expert" or needs_approval):
                 reasons.append({"code": "awaiting_approval", "urgency": 4, "text": "Черновик ждёт подтверждения проверяющим перед публикацией."})
-            if m.status == "published" and m.verification == "needs_expert":
+            if m.status == "published" and (m.verification == "needs_expert" or needs_approval):
                 reasons.append({"code": "needs_expert", "urgency": 4, "text": "Карточка не подтверждена экспертом по первоисточнику."})
             if reasons:
                 reasons.sort(key=lambda r: r["urgency"])
                 items.append({"id": m.id, "title": m.title, "version": m.version, "status": m.status,
-                              "hidden_from_users": m.legal_state != "ok" or is_expired(m, today) or bool(unconfirmed),
+                              "hidden_from_users": m.status != "published" or needs_approval or
+                                                   m.legal_state != "ok" or is_expired(m, today) or bool(unconfirmed),
                               "reasons": reasons})
         items.sort(key=lambda i: i["reasons"][0]["urgency"])
         return {"items": items, "open_reports": reports, "legal_sync": legal_freshness()}

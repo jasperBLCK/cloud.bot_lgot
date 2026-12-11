@@ -67,7 +67,7 @@ def test_unknown_age_gives_no_deadlines_and_steps_keep_card_text():
 def test_api_accepts_birth_month_and_rejects_bad_one():
     from tests.test_api import make_client
 
-    client, _ = make_client()
+    client, _ = make_client(app_env="demo")
     ok = client.post("/api/evaluate", json={**BASE, "age": 22, "birth_month": 5})
     assert ok.status_code == 200 and ok.json()["action_plan"]["deadlines"]
     assert client.post("/api/evaluate", json={"birth_month": 13}).status_code == 422

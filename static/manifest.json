@@ -1,10 +1,22 @@
 {
-  "name": "Навигатор мер поддержки — Дети наши",
-  "short_name": "Льготы рядом",
+  "name": "Сфера — навигатор поддержки",
+  "short_name": "Сфера",
   "description": "Понятный цифровой помощник по льготам и выплатам для выпускников 18–23 лет",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f5f5f7",
-  "theme_color": "#0071e3",
-  "lang": "ru"
+  "background_color": "#f4f5ef",
+  "theme_color": "#234ce1",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/static/img/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/img/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }

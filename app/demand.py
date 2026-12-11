@@ -19,7 +19,8 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
 from app import db
-from app.engine import SUPPORTED_REGIONS, UNKNOWN_VALUES, evaluate_measures, is_expired
+from app.config import pilot_today
+from app.engine import SUPPORTED_REGIONS, UNKNOWN_VALUES, clarify_causes, evaluate_measures, is_expired
 from app.models import EvaluationResponse, Measure, SurveyInput
 
 log = logging.getLogger("navigator")
@@ -52,7 +53,9 @@ FUNNEL_LABELS = {
 }
 # Причина «нужно уточнить», которая не связана с пропущенным ответом.
 AGE_RETAINED = "age_retained"
-CAUSE_LABELS = {**FIELD_LABELS, AGE_RETAINED: "Возраст выше порога (право могло сохраниться)"}
+AGE_BOUNDARY = "age_boundary"
+CAUSE_LABELS = {**FIELD_LABELS, AGE_RETAINED: "Возраст выше порога (право могло сохраниться)",
+                AGE_BOUNDARY: "Возрастная граница меры"}
 
 REGION_OTHER = "other"                  # текст не из перечня субъектов РФ
 REGION_NOT_SPECIFIED = "not_specified"  # «не знаю» / «не хочу отвечать»
@@ -119,7 +122,7 @@ _VOCAB: dict[str, tuple[set[str], set[str]]] = {
 }
 _CARD_VOCAB: dict[str, set[str]] = {
     "measure": {"matched", "clarify"},
-    "cause": {*FIELDS, AGE_RETAINED},
+    "cause": {*FIELDS, AGE_RETAINED, AGE_BOUNDARY},
     "lost": set(LOST_REASONS),
     "card": set(CARD_EVENTS.values()),
     "report": set(REPORT_REASONS),
@@ -137,7 +140,7 @@ def answer_type(field: str, value: Any) -> str:
     """Тип ответа без самого ответа. Пропущенный возраст приходит как null."""
     if value is None:
         return "skip"
-    if field != "age" and value in ("unknown", "skip"):
+    if value in ("unknown", "skip"):
         return value
     return "known"
 
@@ -150,26 +153,6 @@ def furthest_step(survey: SurveyInput) -> Optional[str]:
 
 def is_complete(survey: SurveyInput) -> bool:
     return all(getattr(survey, f) is not None for f in FIELDS if f != "age")
-
-
-def clarify_causes(m: Measure, survey: SurveyInput) -> list[str]:
-    """Из-за каких вопросов мера ушла в «нужно уточнить» (повторяет условия app.engine._evaluate_one)."""
-    causes: list[str] = []
-    residence = None if survey.region in UNKNOWN_VALUES else survey.region
-    registration = None if survey.registration_region in UNKNOWN_VALUES else survey.registration_region
-    if m.scope == "regional" and m.requires_registration_region and not registration and residence in m.regions:
-        causes.append("registration_region")
-    rules = m.rules
-    if rules.age_min is not None or rules.age_max is not None:
-        if survey.age is None:
-            causes.append("age")
-        elif rules.age_max is not None and survey.age > rules.age_max and rules.retained_after_age_max:
-            causes.append(AGE_RETAINED)
-    for field, allowed in (("status", rules.statuses), ("study_status", rules.study_status),
-                           ("employment_status", rules.employment_status), ("housing_status", rules.housing_status)):
-        if allowed and getattr(survey, field) in UNKNOWN_VALUES:
-            causes.append(field)
-    return causes
 
 
 def lost_impressions(measures: list[Measure], survey: SurveyInput, today: date) -> dict[str, str]:
@@ -208,7 +191,10 @@ def observe(survey: SurveyInput, result: Optional[EvaluationResponse], measures:
     out[("survey", "total", "")] += 1
     out[("region", region, "done")] += 1
     for field in FIELDS:
-        out[("answer", field, answer_type(field, getattr(survey, field)))] += 1
+        value = getattr(survey, field)
+        if field == "age" and value is None:
+            value = survey.age_response
+        out[("answer", field, answer_type(field, value))] += 1
     if not result.supported_region:
         out[("flag", "unsupported_region", "")] += 1
     if not result.matched and not result.needs_clarification:
@@ -224,7 +210,7 @@ def observe(survey: SurveyInput, result: Optional[EvaluationResponse], measures:
         out[("measure", item.measure.id, "clarify")] += 1
         for cause in clarify_causes(item.measure, survey):
             out[("cause", item.measure.id, cause)] += 1
-    lost = lost_impressions(measures, survey, today or date.today())
+    lost = lost_impressions(measures, survey, today or pilot_today())
     for card_id, reason in lost.items():
         out[("lost", card_id, reason)] += 1
     if lost:

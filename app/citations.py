@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Callable, Iterator, Optional
 
 from app.legal import ACTS, WHOLE_ACT, _ANNOTATION, fingerprint
@@ -65,14 +66,27 @@ def free_texts(measure: Measure) -> Iterator[tuple[str, str]]:
 
 def unbacked_mentions(measure: Measure) -> list[str]:
     """Упоминания актов, статей и пунктов в свободном тексте, не подтверждённые привязками карточки."""
+    refs = tuple((ref.act_id, ref.article, ref.clause) for ref in measure.legal_refs)
+    return list(_check_texts(refs, tuple(free_texts(measure))))
+
+
+@lru_cache(maxsize=128)
+def _check_texts(refs: tuple[tuple[str, str, Optional[str]], ...],
+                 texts: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
+    """Повторные расчёты (в том числе карта спроса) не сканируют неизменённый текст заново.
+
+    Ключ зависит от самих текстов и привязок, даже если версия не поменялась.
+    Анкета и решение о доступности карточки в кэш не попадают.
+    """
     by_act: dict[str, list[LegalRef]] = {}
-    for ref in measure.legal_refs:
-        act = ACTS.get(ref.act_id)
+    for act_id, article, clause in refs:
+        act = ACTS.get(act_id)
         if act:
+            ref = LegalRef(act_id=act_id, article=article, clause=clause)
             by_act.setdefault(act.number.lower(), []).append(ref)
 
     problems: list[str] = []
-    for name, original in free_texts(measure):
+    for name, original in texts:
         text = _norm(original)
         found: list[str] = [f"акт «{m.group(0)}» не входит в справочник сверяемых законов"
                             for m in _OTHER_ACT.finditer(text)]
@@ -91,7 +105,7 @@ def unbacked_mentions(measure: Measure) -> list[str]:
         for m in _CLAUSES.finditer(text):
             found += [f"пункт (часть) {n} не указан в привязке" for n in _numbers(m.group(1)) if n not in clauses]
         problems += [f"{name}: {p} («{original[:80]}»)" for p in dict.fromkeys(found)]
-    return problems
+    return tuple(problems)
 
 
 def publication_problems(measure: Measure) -> list[str]:
@@ -102,8 +116,14 @@ def publication_problems(measure: Measure) -> list[str]:
 
 
 def has_displayable_ref(measure: Measure) -> bool:
-    """Есть хотя бы одна привязка, которую можно показать: сверенная статья или акт целиком."""
-    return any(r.article == WHOLE_ACT or r.checked_fingerprint for r in measure.legal_refs)
+    """Каждая привязка ведёт на сверенную статью или на зарегистрированный региональный акт."""
+    return bool(measure.legal_refs) and all(
+        r.act_id in ACTS and (
+            (r.article == WHOLE_ACT and ACTS[r.act_id].tracks_amendments) or
+            (r.article != WHOLE_ACT and r.checked_fingerprint)
+        )
+        for r in measure.legal_refs
+    )
 
 
 # --- работа с сохранённым официальным текстом ---
@@ -156,6 +176,8 @@ def build_citations(measure: Measure, snapshot: Snapshots) -> list[LegalCitation
             continue
         base = dict(act_id=act.id, act_title=act.title, url=act.url)
         if ref.article == WHOLE_ACT:
+            if not act.tracks_amendments:
+                continue
             out.append(LegalCitation(
                 **base, status="act_only", edition=ref.checked_edition,
                 note="Указан закон целиком: сводного официального текста на портале нет, поэтому статья и цитата "

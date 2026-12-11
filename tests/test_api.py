@@ -28,6 +28,12 @@ def api():
     return make_client()
 
 
+@pytest.fixture()
+def demo_api():
+    """Проверка пользовательских сценариев на учебной базе без одобрения экспертом."""
+    return make_client(app_env="demo")
+
+
 def test_health_and_security_headers(api):
     client, _ = api
     assert client.get("/api/health/live").json()["status"] == "ok"
@@ -37,8 +43,8 @@ def test_health_and_security_headers(api):
     assert "frame-ancestors 'none'" in ready.headers["Content-Security-Policy"]
 
 
-def test_evaluate_returns_plan_and_ruleset_version(api):
-    client, _ = api
+def test_evaluate_returns_plan_and_ruleset_version(demo_api):
+    client, _ = demo_api
     body = client.post("/api/evaluate", json={"region": "Смоленская область", "age": 19, "status": "orphan",
                                                "study_status": "full_time_budget"}).json()
     assert body["matched"] and body["action_plan"]["steps"]
@@ -90,8 +96,8 @@ def test_version_conflict_returns_409(api):
     assert audit[0]["action"] == "update" and audit[0]["measure_id"] == "smol-demo-draft-card"
 
 
-def test_publish_validation(api):
-    client, _ = api
+def test_publish_validation(demo_api):
+    client, _ = demo_api
     bad = client.patch("/api/editor/measures/smol-demo-draft-card", headers=H,
                        json={"status": "published", "official_source": {"title": "Нет ссылки", "url": "не-ссылка"}})
     assert bad.status_code == 400
@@ -100,8 +106,8 @@ def test_publish_validation(api):
     assert unknown_act.status_code == 400
 
 
-def test_legal_sync_flow_over_api(api):
-    client, portal = api
+def test_legal_sync_flow_over_api(demo_api):
+    client, portal = demo_api
     survey = {"region": "Смоленская область", "registration_region": "Смоленская область", "age": 20,
               "status": "orphan", "study_status": "not_studying", "employment_status": "seeking_first_job"}
 
@@ -131,8 +137,8 @@ def test_legal_sync_flow_over_api(api):
     assert "565-FZ" in failed["errors"] and "fed-unemployment-benefit" in visible()
 
 
-def test_feedback_goes_to_review_queue_not_public(api):
-    client, _ = api
+def test_feedback_goes_to_review_queue_not_public(demo_api):
+    client, _ = demo_api
     sent = client.post("/api/feedback/error", json={"card_id": "fed-housing-right", "reason": "outdated_info", "comment": "сумма другая"})
     assert sent.status_code == 200
     assert "error_reports" not in client.get("/api/analytics/summary").json()
@@ -144,8 +150,8 @@ def test_feedback_goes_to_review_queue_not_public(api):
     assert not client.get("/api/editor/review-queue", headers=H).json()["open_reports"]
 
 
-def test_analytics_counts_without_personal_data(api):
-    client, _ = api
+def test_analytics_counts_without_personal_data(demo_api):
+    client, _ = demo_api
     client.post("/api/analytics/event", json={"event": "card_viewed", "card_id": "fed-housing-right"})
     client.post("/api/evaluate", json={"region": "Новосибирская область", "age": 20, "status": "orphan"})
     s = client.get("/api/analytics/summary").json()
@@ -154,9 +160,9 @@ def test_analytics_counts_without_personal_data(api):
     assert client.post("/api/analytics/event", json={"event": "custom_event"}).status_code == 422
 
 
-def test_client_cannot_forge_legal_fingerprint(api):
+def test_client_cannot_forge_legal_fingerprint(demo_api):
     """Отпечаток статьи ставит только сверка с порталом: подделать его через API нельзя."""
-    client, _ = api
+    client, _ = demo_api
     h = H
     card = next(m for m in client.get("/api/editor/measures", headers=h).json()["items"]
                 if m["id"] == "fed-housing-right")
@@ -198,7 +204,6 @@ def test_roles_editor_cannot_publish_unreviewed_card(api):
     draft = r.json()
     assert client.patch("/api/editor/measures/fed-free-legal-aid", headers=editor,
                         json={"status": "published"}).status_code == 403
-    # служебные поля (срок проверки) редактор менять может
     # проверяющий подтверждает и публикует
     assert client.post("/api/editor/measures/fed-free-legal-aid/approve", headers=editor, json={}).status_code == 403
     r = client.post("/api/editor/measures/fed-free-legal-aid/approve", headers=reviewer,
@@ -275,8 +280,8 @@ def test_staff_token_rotation_and_expiry(api):
     assert listed["expired"] is True
 
 
-def test_report_resolution_is_audited(api):
-    client, _ = api
+def test_report_resolution_is_audited(demo_api):
+    client, _ = demo_api
     assert client.post("/api/feedback/error", json={"card_id": "fed-free-legal-aid", "reason": "outdated_info",
                                                     "comment": "сумма другая"}).status_code in (200, 201)
     report = client.get("/api/editor/review-queue", headers=H).json()["open_reports"][0]

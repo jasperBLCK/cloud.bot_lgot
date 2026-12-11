@@ -19,7 +19,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       APP_ENV: ${APP_ENV:-demo}
       DATABASE_URL: postgresql+psycopg://navigator:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/navigator

@@ -18,6 +18,9 @@ depends_on = None
 CLAUSES = {
     ("fed-housing-right", "159-FZ", "8"): "1",
     ("fed-social-stipend", "159-FZ", "6"): "3",
+    ("fed-study-materials", "159-FZ", "6"): "4",
+    ("fed-study-leave", "159-FZ", "6"): "8",
+    ("fed-second-vocational", "159-FZ", "6"): "2",
     ("fed-unemployment-benefit", "565-FZ", "47"): "3",
     ("fed-unemployment-benefit", "159-FZ", "9"): "1",
     ("fed-housing-payment", "159-FZ", "8.1"): "1",

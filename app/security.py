@@ -72,6 +72,9 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging() -> logging.Logger:
+    # Стандартный access log Uvicorn содержит IP и полный URL. Вместо него
+    # middleware пишет технические метрики с шаблоном пути.
+    logging.getLogger("uvicorn.access").disabled = True
     logger = logging.getLogger("navigator")
     if not logger.handlers:
         handler = logging.StreamHandler(sys.stdout)

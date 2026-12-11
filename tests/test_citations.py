@@ -106,7 +106,7 @@ def test_all_public_free_text_fields_are_scanned():
     public = set(Measure.model_fields) - {
         "id", "category", "scope", "regions", "requires_registration_region", "rules", "status", "version",
         "priority", "is_demo", "data_collected_at", "verified_at", "next_review_at", "verification",
-        "legal_refs", "legal_state", "legal_note", "official_source",
+        "legal_refs", "legal_state", "legal_note", "official_source", "instruction_url",
     }
     assert public <= set(FREE_TEXT_FIELDS), public - set(FREE_TEXT_FIELDS)
 
@@ -164,7 +164,7 @@ def test_corrupted_seed_snapshot_is_rejected(tmp_path):
 # --- API ---
 
 def test_api_returns_legal_basis_and_ignores_editor_source():
-    client, _ = make_client()
+    client, _ = make_client(app_env="demo")
     card = client.get("/api/editor/measures", headers=STAFF).json()
     card = next(m for m in (card["items"] if isinstance(card, dict) else card) if m["id"] == "fed-housing-right")
     body = {"official_source": {"title": "ст. 99 выдуманного закона", "url": "https://example.com/fake"},

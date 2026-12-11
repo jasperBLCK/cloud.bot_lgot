@@ -123,9 +123,9 @@ def make_engine(database_url: str) -> Engine:
         kwargs: dict = {"connect_args": {"check_same_thread": False}}
         if database_url in ("sqlite://", "sqlite:///:memory:"):
             kwargs["poolclass"] = StaticPool
-        engine = create_engine(database_url, **kwargs)
+        engine = create_engine(database_url, hide_parameters=True, **kwargs)
     else:
-        engine = create_engine(database_url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+        engine = create_engine(database_url, hide_parameters=True, pool_pre_ping=True, pool_size=5, max_overflow=5)
     upgrade(engine)
     return engine
 

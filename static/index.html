@@ -3,178 +3,206 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Навигатор мер поддержки — фонд «Дети наши»</title>
+  <title>Сфера — льготы и выплаты для выпускников</title>
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#101b4d" />
-  <link rel="preload" href="/static/fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin />
+  <meta name="description" content="Подберите меры поддержки после выпуска. Узнайте, что уточнить, куда обратиться и какие документы подготовить." />
+  <meta name="theme-color" content="#f4f5ef" />
+  <link rel="apple-touch-icon" href="/static/img/touch.png" />
+  <link rel="icon" href="/static/img/mark.svg?v=3" />
   <link rel="preload" href="/static/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/flow.css" />
+  <link rel="stylesheet" href="/static/staff.css" />
+  <link rel="stylesheet" href="/static/landing.css" />
+  <script src="/static/preferences.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">К содержанию</a>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 34 34" aria-hidden="true">
-          <rect width="34" height="34" rx="10" fill="#ffd400" />
-          <path d="M8 25c6 0 4-8 9-8s3-8 9-8" fill="none" stroke="#ff4b2b" stroke-width="3.5" stroke-linecap="round" />
-          <circle cx="8" cy="25" r="3.5" fill="#fff" stroke="#101b4d" stroke-width="2.5" />
-          <circle cx="26" cy="9" r="3.5" fill="#101b4d" />
-        </svg>
-        <div>
-        <div class="brand-title">Навигатор поддержки</div>
-        <div class="brand-sub">фонд «Дети наши», пилот в Смоленской области</div>
+  <header class="topbar no-print">
+    <div class="topline">
+      <button class="hamburger" data-icon="menu" id="show-nav" aria-label="Меню" aria-controls="nav-tabs" aria-expanded="false"></button>
+      <nav class="nav-tabs" aria-label="Разделы" id="nav-tabs">
+        <button class="nav-tab active" data-tab="chat">Подбор</button>
+        <button data-catalog>Все меры</button>
+        <button data-dialog="how">Как это работает</button>
+        <button class="mobile-glossary" data-dialog="glossary">Словарь</button>
+      </nav>
+      <button class="brand" data-home aria-label="Сфера, на главную"><img src="/static/img/mark.svg" alt="" width="40" height="40"/></button>
+      <div class="nav-right">
+        <button class="utility-btn terms-btn" data-dialog="glossary" aria-label="Словарь терминов" title="Словарь терминов" data-icon="book"></button>
+        <button class="utility-btn" data-dialog="appearance" aria-label="Настройки вида" title="Настройки вида" data-icon="adjust"></button>
+        <div class="staff-nav">
+          <button id="staff-button" aria-expanded="false" aria-controls="staff-menu">Для фонда <span data-icon="diagonal"></span></button>
+          <div id="staff-menu" hidden>
+            <button data-dialog="demo" data-demo hidden>Примеры подбора</button>
+            <button class="nav-tab" data-tab="editor">Кабинет редактора</button>
+            <button class="nav-tab" data-tab="analytics">Аналитика</button>
+          </div>
         </div>
       </div>
-      <nav class="nav-tabs" aria-label="Разделы">
-        <button class="nav-tab active" data-tab="chat">Навигатор</button>
-        <button class="nav-tab" data-tab="editor">Кабинет</button>
-        <button class="nav-tab" data-tab="analytics">Аналитика</button>
-      </nav>
     </div>
   </header>
 
   <main class="container" id="main">
-    <!-- Навигатор -->
     <section id="tab-chat" class="tab-panel active">
       <div id="nav-root"></div>
-
-      <div class="demo-bar" aria-label="Примеры для показа">
-        <span class="demo-bar-label">Готовые маршруты для показа:</span>
-        <button class="btn btn-sm" id="preset-artem" title="19 лет, Смоленская область, учится очно">Артём, 19, студент</button>
-        <button class="btn btn-sm" id="preset-maria" title="21 год, прописка в Смоленской области, живёт в Москве, статус «не знаю»">Мария, 21, не знает статус</button>
-        <button class="btn btn-sm" id="preset-daniil" title="20 лет, Новосибирская область — региона нет в пилоте">Даниил, 20, другой регион</button>
-        <button class="btn btn-sm" id="preset-conflict" title="Учится очно и ищет работу как безработный">Противоречие в ответах</button>
-        <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить</button>
-      </div>
     </section>
 
-    <!-- Кабинет редактора -->
-    <section id="tab-editor" class="tab-panel page">
-      <div class="lock" id="editor-lock">
-        <div>
-        <h1>Кабинет редактора</h1>
-        <p>
-          Доступ только у уполномоченных сотрудников фонда. Редактор создаёт, исправляет, публикует и снимает
-          карточки, откатывает версии — без участия разработчиков.
-        </p>
-        <div class="age-row">
-          <input type="password" id="editor-pin-input" placeholder="PIN редактора" aria-label="PIN редактора" value="detinashi2026" />
-          <button class="btn btn-primary" id="btn-editor-login">Войти в кабинет</button>
-        </div>
-        <div class="lock-hint">
-          Демо-PIN: <code>detinashi2026</code> (в продакшене — SSO / RBAC без хранения секретов в коде).
-        </div>
-        <div id="editor-login-error" class="alert alert-danger" style="display:none;margin-top:12px"></div>
-        </div>
-        <figure class="photo photo-cabinet" data-photo="cabinet" aria-hidden="true"></figure>
-      </div>
-
-      <div id="editor-workspace" style="display:none">
-        <div class="page-head">
+    <section id="tab-editor" class="tab-panel page staff">
+      <div id="editor-lock">
+        <div class="staff-welcome">
+          <p class="staff-kicker">Фонд «Дети наши»</p>
           <h1>Кабинет редактора</h1>
-          <p>Карточки мер, их проверка и версии.</p>
+          <p>Проверяйте условия поддержки, обновляйте карточки и разбирайте сообщения о неточностях.</p>
+          <label for="editor-pin-input">Токен доступа</label>
+          <input type="password" id="editor-pin-input" autocomplete="off" aria-describedby="demo-hint" />
+          <small id="demo-hint"></small>
+          <div id="editor-login-error" class="alert alert-danger" role="alert" style="display:none"></div>
+          <button class="btn btn-primary" id="btn-editor-login">Войти в кабинет <span data-icon="arrow"></span></button>
         </div>
-        <div class="card">
-          <div class="editor-toolbar">
-            <div><strong>Требуют внимания</strong> <span id="legal-sync-status" class="lock-hint"></span></div>
-            <button class="btn btn-sm btn-primary" id="btn-legal-sync">Сверить с законами</button>
-          </div>
-          <div id="review-queue">Загрузка…</div>
+        <div class="staff-art" aria-hidden="true">
+          <img src="/static/img/glass-3.webp" alt="" loading="lazy" />
         </div>
-        <div class="card">
-          <div class="editor-toolbar">
-            <div class="chips" id="editor-filters">
-              <button class="btn btn-sm btn-primary" data-filter="all">Все</button>
-              <button class="btn btn-sm" data-filter="published">Опубликовано</button>
-              <button class="btn btn-sm" data-filter="draft">Черновики</button>
-              <button class="btn btn-sm" data-filter="expired">Просроченные</button>
-              <button class="btn btn-sm" data-filter="archived">Сняты</button>
-            </div>
-            <div class="chips">
-              <button class="btn btn-sm btn-primary" id="btn-new-card">Новая карточка</button>
-              <button class="btn btn-sm" id="btn-reset-db">Сбросить к демо-базе</button>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table class="table editor-table">
-              <thead>
-                <tr>
-                  <th>Карточка</th>
-                  <th>Регион</th>
-                  <th>Статус и проверка</th>
-                  <th>Действия</th>
-                </tr>
-              </thead>
-              <tbody id="editor-tbody"></tbody>
-            </table>
+      </div>
+      <div id="editor-workspace" style="display:none">
+        <div class="staff-row">
+          <div><h1>Кабинет редактора</h1><p id="staff-identity"></p></div>
+          <div class="staff-tools">
+            <button class="text-btn" id="logout">Выйти</button>
+            <button class="btn btn-primary" id="btn-new-card"><span aria-hidden="true">＋</span> Новая карточка</button>
           </div>
         </div>
+        <div class="staff-sheet staff-queue">
+          <div class="staff-row">
+            <button class="queue-open" aria-controls="review-queue" aria-expanded="false">
+              <span data-icon="shield"></span> Требуют внимания <span id="queue-count">…</span><span data-icon="down"></span>
+            </button>
+            <button class="btn btn-sm" id="btn-legal-sync">Сверить с законами</button>
+          </div>
+          <p id="legal-sync-status" role="status">Загружаем очередь проверки…</p>
+          <div id="review-queue" hidden></div>
+        </div>
+        <div class="staff-row">
+          <div><h2>Меры поддержки</h2><p id="editor-count" role="status"></p></div>
+          <label class="staff-search">Поиск<input type="search" placeholder="Название, регион, код" id="editor-search" /></label>
+        </div>
+        <div id="editor-filters" role="group" aria-label="Статус карточек">
+          <button class="btn btn-sm" data-filter="all">Все <span></span></button>
+          <button class="btn btn-sm" data-filter="published">Опубликованы <span></span></button>
+          <button class="btn btn-sm" data-filter="draft">Черновики <span></span></button>
+          <button class="btn btn-sm" data-filter="held" hidden>На проверке <span></span></button>
+          <button class="btn btn-sm" data-filter="expired">Просрочены <span></span></button>
+          <button class="btn btn-sm" data-filter="archived">Сняты <span></span></button>
+        </div>
+        <table class="editor-table" aria-label="Карточки мер поддержки">
+          <thead><tr><th>Название и код</th><th>Регион</th><th>Статус и проверка</th><th>Действия</th></tr></thead>
+          <tbody id="editor-tbody"></tbody>
+        </table>
+        <div id="editor-empty" hidden>Подходящих карточек нет. <button class="text-btn" id="editor-clear">Сбросить фильтры</button></div>
+        <button class="text-btn" id="btn-reset-db" data-demo hidden>Вернуть исходные демоданные</button>
       </div>
     </section>
 
-    <!-- Аналитика, тесты и архитектура -->
-    <section id="tab-analytics" class="tab-panel page">
-      <div class="page-head">
-        <h1>Аналитика и проверка</h1>
-        <p>Обезличенные счётчики пилота и автотесты правил подбора.</p>
+    <section id="tab-analytics" class="tab-panel page staff">
+      <div class="staff-row">
+        <div><h1>Аналитика фонда</h1><p>Какие меры ищут и на каких шагах нужна помощь.</p></div>
+        <button class="btn" id="btn-refresh-analytics">Обновить данные</button>
       </div>
-      <div class="grid-2">
-        <div class="card">
-          <div class="section-heading">
-            <span>Обезличенная аналитика пилота</span>
-            <button class="btn btn-sm" id="btn-refresh-analytics">Обновить</button>
-          </div>
-          <div class="alert alert-info" id="privacy-guarantee">
-            Загрузка...
-          </div>
-          <div class="audit-grid" id="analytics-counters"></div>
+      <section id="demand-map" aria-labelledby="demand-title"></section>
+      <section class="staff-sheet">
+        <h2>События на сайте за всё время</h2>
+        <p id="privacy-guarantee" role="status">Собираем сводку…</p>
+        <dl id="analytics-counters"></dl>
+      </section>
+      <section class="staff-sheet" data-demo hidden>
+        <div class="staff-row">
+          <div><h2>Проверка правил подбора</h2>
+          <p>Тестовые анкеты проверят возрастные ограничения, регистрацию, противоречия и скрытые карточки.</p></div>
+          <button class="btn btn-primary" id="btn-run-tests">Запустить тесты</button>
         </div>
-
-        <div class="card">
-          <div class="section-heading">
-            <span>Автотесты правил подбора</span>
-            <button class="btn btn-sm btn-primary" id="btn-run-tests">Запустить тесты</button>
-          </div>
-          <p class="muted-text">
-            Проверка всех граничных случаев из критериев приёмки MVP: возраст, статус, неподдерживаемый регион,
-            проживание ≠ регистрация, противоречия, просроченная карточка, черновик, откат версий.
-          </p>
-          <div id="tests-summary"></div>
-          <div id="tests-list"></div>
-        </div>
-      </div>
-      <div class="card">
-        <h3 class="section-heading">Архитектура под РФ и масштабирование на Cloud.ru Evolution</h3>
-        <div class="grid-2 prose">
-          <div>
-            <h4>Почему веб-чат (PWA), а не Telegram</h4>
-            <ul>
-              <li>Ноль рисков блокировок в РФ, работает по короткой ссылке и QR на любом смартфоне.</li>
-              <li>Не передаёт <code>telegram_id</code> — сессия живёт только в памяти браузера.</li>
-              <li>Легко встраивается виджетом на сайт <code>detinashi.ru</code> или в VK Mini Apps без переписывания ядра.</li>
-            </ul>
-            <h4>Роль ИИ (анти-галлюцинация)</h4>
-            <ul>
-              <li>Подбор выполняется <strong>строго детерминированным Rule Engine</strong>.</li>
-              <li>На следующем этапе возможно подключение <strong>Cloud.ru Foundation Models</strong> только как «упрощатель текста» поверх уже одобренной карточки (без права назначать выплаты).</li>
-            </ul>
-          </div>
-          <div>
-            <h4>Деплой и масштабирование (Cloud.ru Evolution)</h4>
-            <ul>
-              <li><strong>Evolution Container Apps</strong> — автоскейлинг stateless-контейнера FastAPI от 0 до пиковых нагрузок.</li>
-              <li><strong>Managed PostgreSQL</strong> (в РФ, 152-ФЗ) — карточки, правила, версии, аудит редакторов (без ПДн пользователей).</li>
-              <li><strong>Evolution Object Storage (S3)</strong> — ежедневные версионируемые бэкапы базы знаний.</li>
-              <li><strong>Масштабирование на 89 регионов:</strong> новый субъект добавляется через кабинет редактора без изменения кода.</li>
-              <li><strong>Ориентир TCO:</strong> ~1 500–3 000 ₽/мес на пилоте; передача фонду на его облачный аккаунт без зависимости от студентов.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
+        <div id="tests-summary" role="status"></div>
+        <div id="tests-list"></div>
+      </section>
     </section>
   </main>
-
+  <footer class="footer no-print">
+    <div class="signature"><button class="brand" data-home aria-label="Сфера, на главную"><img src="/static/img/mark.svg" alt="" width="40" height="40"/></button>
+    <div>Проект для фонда «Дети наши»<br>Россия и Смоленская область</div></div>
+    <button class="link-btn" data-dialog="how">О сервисе и данных</button>
+    <button class="link-btn" data-dialog="glossary">Словарь</button>
+    <button class="link-btn" data-dialog="demo" data-demo hidden>Примеры подбора</button>
+    <button class="link-btn" id="btn-reset-chat" hidden>Стереть ответы</button>
+  </footer>
+  <div class="modal-backdrop" id="modal-appearance">
+    <div class="modal">
+      <div class="modal-header"><h3>Настройки вида</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-appearance">×</button></div>
+      <fieldset><legend>Тема</legend>
+        <div class="switches" data-pref="theme">
+          <button value="auto">Авто</button><button value="light">Светлая</button><button value="dark">Тёмная</button>
+        </div>
+      </fieldset>
+      <fieldset><legend>Размер текста</legend>
+        <div class="switches" data-pref="size">
+          <button value="normal">100%</button><button value="large">115%</button><button value="xl">130%</button>
+        </div>
+      </fieldset>
+      <label class="motion-check"><input id="motion-check" type="checkbox"/> Уменьшить движение</label>
+      <p class="muted-text">Настройки сохраняются в этом браузере. Если в системе отключена анимация, сайт учтёт это автоматически.</p>
+      <button class="btn btn-primary" data-close="modal-appearance">Готово</button>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-demo">
+    <div class="modal">
+      <div class="modal-header"><h3>Примеры подбора</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-demo">×</button></div>
+      <p>Все персонажи вымышлены. Выбранный пример заменит ответы и отметки в этой вкладке.</p>
+      <div class="opt-list">
+        <button class="opt" id="preset-artem">Артём, 19 лет<span class="opt-hint">Учится очно в Смоленской области, своего жилья нет</span></button>
+        <button class="opt" id="preset-maria">Мария, 21 год<span class="opt-hint">Живёт в Москве, прописана в Смоленской области, не знает статус</span></button>
+        <button class="opt" id="preset-daniil">Даниил, 20 лет<span class="opt-hint">Новосибирская область, в базе пока нет местных мер</span></button>
+        <button class="opt" id="preset-conflict">Ответы требуют уточнения<span class="opt-hint">Очная учёба и поиск первой работы</span></button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-how">
+    <div class="modal">
+      <div class="modal-header"><h3>Как это работает</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-how">×</button></div>
+      <p class="alert alert-warn" data-demo hidden>Демонстрационная версия. Карточки ждут проверки экспертом фонда.</p>
+      <div class="detail-block"><h4>1. Расскажите о ситуации</h4><p>До семи вопросов о регионе, возрасте, статусе, учёбе, работе и жилье. Любой вопрос можно пропустить. Если хотите просто посмотреть меры, откройте каталог.</p></div>
+      <div class="detail-block"><h4>2. Сравните условия</h4><p>Программа сопоставит ответы с правилами карточек. Покажем, где условия совпали и что нужно уточнить. В базе есть федеральные меры и местные для Смоленской области.</p></div>
+      <div class="detail-block"><h4>3. Подготовьтесь к обращению</h4><p>В плане есть список документов, подсказки для разговора и ссылки на законы. Заявления здесь не принимают. Решение о поддержке выносит ведомство.</p></div>
+      <div class="detail-block"><h4>Что происходит с данными</h4><p>Имя и документы не нужны. Браузер держит ответы в этой вкладке. Для подбора он отправляет их на сервер, где они не сохраняются в анкете. Считаем события без переписки и профилей. Кнопка «Стереть ответы» очищает вкладку. Уже скачанные файлы и отправленные ссылки останутся у получателей.</p></div>
+      <button class="btn btn-primary" data-catalog>Смотреть все меры</button>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-catalog">
+    <div class="modal">
+      <div class="modal-header"><h3>Все меры поддержки</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-catalog">×</button></div>
+      <p class="muted-text">Каталог без подбора. Проверьте условия каждой меры. <span data-demo hidden>Учебные материалы, без экспертной проверки.</span></p>
+      <input type="text" id="catalog-search" aria-label="Поиск по мерам" placeholder="Например, стипендия или проезд"/>
+      <div class="chips" id="catalog-tabs"></div>
+      <div id="catalog-items" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-visit">
+    <div class="modal">
+      <div class="modal-header"><h3>Подготовка к визиту</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-visit">×</button></div>
+      <div id="visit-body"></div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-matches">
+    <div class="modal">
+      <div class="modal-header"><h3>Меры вашего плана</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-matches">×</button></div>
+      <p class="muted-text">Совпадение по ответам не гарантирует назначения. <span data-demo hidden>Вы смотрите учебные примеры.</span></p>
+      <div id="matches-list"></div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-compare">
+    <div class="modal">
+      <div class="modal-header"><h3>Что изменится, если…</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-compare">×</button></div>
+      <p class="muted-text">Сравните две ситуации по сегодняшним правилам. Ответы и отметки в плане останутся прежними. <span data-demo hidden>Учебный пример.</span></p>
+      <div id="compare-body"></div>
+    </div>
+  </div>
   <!-- MODAL: MEASURE DETAIL -->
   <div class="modal-backdrop" id="modal-detail">
     <div class="modal">
@@ -195,7 +223,7 @@
       </div>
       <div class="detail-block">
         <h4>Лицо из числа детей-сирот</h4>
-        <p>Человек в возрасте от 18 до 23 лет, у которого до 18 лет умерли оба или единственный родитель. Право на часть мер (например, на жильё) сохраняется и после 23 лет.</p>
+        <p>Человек в возрасте от 18 до 23 лет, у которого до 18 лет умерли оба или единственный родитель. Для каждой меры возрастные условия нужно проверить отдельно.</p>
       </div>
       <div class="detail-block">
         <h4>Оставшийся без попечения родителей</h4>
@@ -203,11 +231,11 @@
       </div>
       <div class="detail-block">
         <h4>Регион проживания и регион регистрации (прописки)</h4>
-        <p>Вы можете учиться или работать в одном городе (место проживания), а постоянная регистрация в паспорте может быть в другом (место регистрации). Часть выплат — например, очередь на жильё или Центр занятости — привязана именно к месту регистрации.</p>
+        <p>Вы можете учиться или работать в одном городе (место проживания), а постоянная регистрация в паспорте может быть в другом (место регистрации). В отдельных случаях нужно уточнить, какой регион принимает заявление.</p>
       </div>
       <div class="detail-block">
         <h4>Полное государственное обеспечение</h4>
-        <p>Поддержка во время очного бюджетного обучения: бесплатное общежитие, компенсация питания, одежды и обуви, плюс социальная стипендия.</p>
+        <p>Поддержка во время очного бюджетного обучения: питание, одежда и другие расходы. Условия и форму поддержки уточните в учебном заведении.</p>
       </div>
     </div>
   </div>
@@ -221,10 +249,16 @@
       </div>
       <form id="editor-form">
         <input type="hidden" id="ef-mode" value="edit" />
+        <nav class="staff-jumps" aria-label="Разделы карточки">
+          <button type="button" data-jump="ef-title">Описание</button>
+          <button type="button" data-jump="destination">Обращение</button>
+          <button type="button" data-jump="age-min">Подбор</button>
+          <button type="button" data-jump="ef-source-title">Проверка</button>
+        </nav>
         <div class="form-grid">
           <div class="form-field">
-            <label>ID карточки (латиница, дефисы)</label>
-            <input type="text" id="ef-id" required />
+            <label>Код на латинице</label>
+            <input type="text" id="ef-id" placeholder="fed-study" pattern="[a-zA-Z0-9_\-]{2,100}" required />
           </div>
           <div class="form-field">
             <label>Категория</label>
@@ -262,6 +296,7 @@
           <label>Сумма или принцип расчёта</label>
           <textarea id="ef-amount" rows="2" required></textarea>
         </div>
+        <section id="extra-fields"></section>
         <div class="form-grid">
           <div class="form-field">
             <label>Официальный источник (название)</label>
@@ -269,16 +304,17 @@
           </div>
           <div class="form-field">
             <label>Ссылка на источник (https://...)</label>
-            <input type="text" id="ef-source-url" required />
+            <input type="text" id="ef-source-url" inputmode="url" required />
           </div>
         </div>
         <div class="form-field">
-          <label for="ef-legal-refs">Привязка к закону: акт/статья/пункт через запятую. Без неё карточку нельзя опубликовать</label>
+          <label for="ef-legal-refs">Закон, статья и пункт для публикации</label>
           <input type="text" id="ef-legal-refs" placeholder="159-FZ/8/1, 565-FZ/47" />
+          <small>Разделите номер закона, статью и пункт косой чертой. Несколько ссылок перечислите через запятую.</small>
         </div>
         <div class="form-grid">
           <div class="form-field">
-            <label>Дата экспертной проверки</label>
+            <label>Дата проверки</label>
             <input type="date" id="ef-verified" />
           </div>
           <div class="form-field">
@@ -294,16 +330,17 @@
           <div class="form-field">
             <label>Статус публикации</label>
             <select id="ef-status">
-              <option value="draft">Черновик (не виден юзерам)</option>
+              <option value="draft">Черновик (скрыт от пользователей)</option>
               <option value="published">Опубликовано</option>
               <option value="archived">Снято с публикации</option>
             </select>
           </div>
         </div>
-        <div id="ef-error" class="alert alert-danger" style="display:none"></div>
+        <div id="approval-info" class="alert alert-info"></div>
+        <div id="ef-error" tabindex="-1" role="alert" class="alert alert-danger" style="display:none"></div>
         <div class="form-actions">
           <button type="button" class="btn" data-close="modal-editor-form">Отмена</button>
-          <button type="submit" class="btn btn-primary">Сохранить изменения</button>
+          <button type="submit" class="btn btn-primary">Сохранить</button>
         </div>
       </form>
     </div>
@@ -320,8 +357,12 @@
     </div>
   </div>
 
-  <script src="/static/route.js"></script>
+  <script src="/static/ui.js"></script>
+  <script src="/static/orb.js"></script>
+  <script src="/static/landing.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/visit.js"></script>
+  <script src="/static/editor-fields.js"></script>
   <script src="/static/demand.js" defer></script>
 </body>
 </html>

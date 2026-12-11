@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field, field_validator
 
 
 MeasureStatus = Literal["draft", "published", "archived"]
@@ -59,7 +61,30 @@ class MeasureRules(BaseModel):
     housing_status: Optional[list[str]] = None
 
 
-class Measure(BaseModel):
+class _Instruction(BaseModel):
+    """Памятка ведомства дополняет правовой источник, который сервис собирает по привязкам."""
+
+    instruction_url: Optional[str] = Field(default=None, max_length=2048)
+
+    @field_validator("instruction_url")
+    @classmethod
+    def official_instruction(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        url = urlsplit(value)
+        allowed = ("gov.ru", "gosuslugi.ru", "trudvsem.ru", "admin-smolensk.ru")
+        host = url.hostname or ""
+        if (
+            url.scheme != "https"
+            or url.netloc.lower() != host
+            or any(ord(char) <= 32 or char == "\\" for char in value)
+            or not any(host == domain or host.endswith("." + domain) for domain in allowed)
+        ):
+            raise ValueError("Укажите защищённую ссылку на инструкцию официального ведомства.")
+        return value
+
+
+class Measure(_Instruction):
     id: str = Field(..., min_length=2)
     title: str = Field(..., min_length=3)
     category: str
@@ -91,12 +116,13 @@ class Measure(BaseModel):
     legal_note: Optional[str] = None
 
 
-class MeasureUpdate(BaseModel):
+class MeasureUpdate(_Instruction):
     title: Optional[str] = None
     category: Optional[str] = None
     scope: Optional[ScopeType] = None
     regions: Optional[list[str]] = None
     requires_registration_region: Optional[bool] = None
+    target_groups: Optional[list[str]] = None
     rules: Optional[MeasureRules] = None
     exceptions: Optional[list[str]] = None
     clarifying_questions: Optional[list[str]] = None
@@ -123,6 +149,7 @@ class SurveyInput(BaseModel):
     region: Optional[str] = Field(default=None, max_length=80)
     registration_region: Optional[str] = Field(default=None, max_length=80)
     age: Optional[int] = Field(default=None, ge=0, le=120)
+    age_response: Optional[Literal["skip", "unknown"]] = None
     status: Optional[str] = None
     study_status: Optional[str] = None
     employment_status: Optional[str] = None
@@ -188,6 +215,9 @@ class ActionPlan(BaseModel):
     steps: list[PlanStep] = Field(default_factory=list)
     documents_checklist: list[str] = Field(default_factory=list)
     next_best_question: Optional[str] = None
+    next_best_field: Optional[str] = None
+    next_best_count: int = 0
+    relevant_questions: list[str] = Field(default_factory=list)
     deadlines: list[PlanDeadline] = Field(default_factory=list)
 
 
@@ -239,6 +269,7 @@ class AnalyticsEventInput(BaseModel):
 
 
 class ErrorReportInput(BaseModel):
+    # Старые клиенты могут передать comment. Pydantic игнорирует это и другие
+    # дополнительные поля: свободный текст не нужен для обработки жалобы.
     card_id: str = Field(..., max_length=120)
     reason: Literal["outdated_info", "broken_link", "unclear_text", "wrong_match", "other"]
-    comment: Optional[str] = Field(default="", max_length=400)

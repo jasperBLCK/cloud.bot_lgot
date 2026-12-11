@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сфе́ра. Навигатор поддержки для выпускников</title>
+<style>
+@font-face { font-family: Golos; src: url(../../static/fonts/golos-text.woff2); font-weight: 400 900; }
+:root { --ink:#18221e; --brand:#234ce1; --canvas:#f4f5ef; --lime:#dafa84; }
+* { box-sizing:border-box; margin:0; }
+body { color:var(--ink); background:var(--ink); font-family:Golos,Arial,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+section { width:1280px; height:720px; position:relative; background:var(--canvas); overflow:hidden; break-after:page; }
+section:last-child { break-after:auto; }
+section > * { position:absolute; left:76px; }
+h1,h2 { font-weight:730; letter-spacing:-.02em; line-height:1.04; font-size:62px; }
+h3 { font-weight:650; letter-spacing:-.026em; line-height:1.16; font-size:31px; }
+p,a { font-size:28px; letter-spacing:-.012em; line-height:1.29; }
+p.small { font-size:23px; }
+a { font-weight:620; color:var(--brand); text-underline-offset:7px; text-decoration-thickness:2px; }
+a:focus { outline:4px solid var(--lime); outline-offset:8px; }
+.blue { color:var(--brand); }
+.lime { color:var(--lime); }
+.night { color:#f6f7f1; background:#222e39; }
+.leaf { background:var(--lime); }
+.cobalt { color:white; background:var(--brand); }
+.center { text-align:center; width:1240px; left:20px; }
+.orb,.glass { object-fit:contain; }
+.orb { width:520px; height:520px; top:48px; left:380px; }
+.wordmark { font-size:118px; top:231px; letter-spacing:-.014em; }
+@media print, (prefers-reduced-motion:reduce) { canvas { display:none; } }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .current .glass { animation:float 4.8s cubic-bezier(.36,0,.64,1) both; animation-delay:var(--delay,0s); }
+  @keyframes float { 0% { translate:0 10px; } 45% { translate:0 -9px; } 100% { translate:0; } }
+}
+.phone { width:315px; height:630px; border-radius:28px; top:45px; box-shadow:0 9px 42px #10151b12; }
+@page { size:1280px 720px; margin:0; }
+@media print { main { transform:none !important; } }
+@media screen {
+  body { display:grid; height:100dvh; place-items:center; overflow:hidden; }
+  main { width:1280px; height:720px; transform-origin:0 0; position:fixed; top:0; left:0; }
+  section:not(.current) { display:none; }
+}
+</style>
+</head>
+<body>
+<main>
+<section class="current" aria-label="Сфе́ра">
+  <img src="../../static/img/mark.svg" style="width:60px;height:60px;top:50px;left:62px" alt="">
+  <p style="left:923px;top:60px;font-size:23px;font-weight:530">Кейс фонда «Дети наши»</p>
+  <img class="orb" src="../../static/img/orb.webp" alt="Стеклянный шар с четырьмя темами поддержки" >
+  <img class="glass" src="../../static/img/glass-0.webp" style="left:208px;top:115px;width:154px;height:154px" alt="Учёба">
+  <img class="glass" src="../../static/img/glass-1.webp" style="left:936px;top:180px;width:138px;height:138px;--delay:-1.6s" alt="Жильё">
+  <img class="glass" src="../../static/img/glass-2.webp" style="left:202px;top:378px;width:144px;height:144px;--delay:-2.9s" alt="Работа">
+  <img class="glass" src="../../static/img/glass-3.webp" style="left:900px;top:406px;width:150px;height:150px;--delay:-3.8s" alt="Правовая помощь">
+  <h1 class="center wordmark">сфе́ра</h1>
+  <h3 class="center" style="top:593px;font-size:43px">Льготы и выплаты для выпускников</h3>
+</section>
+<section class="cobalt" aria-label="Вопрос Артёма">
+  <h3 class="lime" style="top:78px">Артём, 19 лет. Вымышленный пример</h3>
+  <h2 style="top:166px;font-size:82px">«Я поступил в колледж.<br>У кого спросить про<br>социальную стипендию?»</h2>
+  <p style="top:534px;font-size:31px">Артём учится очно на бюджете в Смоленской области.<br>Сведения о поддержке разбросаны по разным сайтам.<br>Как понять, какие условия относятся к нему?</p>
+  <img src="../../static/img/glass-0.webp" alt="" style="top:452px;left:962px;width:220px;height:220px">
+</section>
+<section aria-label="Диалог">
+  <h2 style="top:72px;font-size:73px">Один вопрос за раз</h2>
+  <p style="top:207px">Артём открывает сайт, указывает регион,<br>возраст и статус. Для подбора стипендии<br>навигатор уточняет, как он учится.</p>
+  <p style="top:369px">Можно пропустить вопрос или изменить<br>ответ. Имя и сканы документов для<br>подбора не нужны.</p>
+  <a style="top:572px" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Открыть демо на этом компьютере</a>
+  <img class="phone" src="shots/question.png" style="left:845px" alt="Вопрос анкеты в мобильной версии">
+</section>
+<section class="leaf" aria-label="Подготовка к визиту">
+  <h2 style="top:75px;font-size:51px">Визит в колледж</h2>
+  <p style="top:192px">В карточке видно, почему Артёму<br>стоит спросить о стипендии<br>в соцотделе колледжа.</p>
+  <p style="top:344px">Артём отмечает документы<br>в списке и репетирует разговор.<br>Есть подсказка и на случай,<br>если ему откажут.</p>
+  <p class="small" style="top:552px;font-weight:600">Карточки учебные. Навигатор<br>не гарантирует выплату.</p>
+  <img class="phone" src="shots/detail.png" style="left:562px" alt="Карточка социальной стипендии с объяснением подбора">
+  <img class="phone" src="shots/visit.png" style="left:904px" alt="Подготовка к разговору в колледже">
+</section>
+<section class="night" aria-label="Если данных не хватает">
+  <img class="phone" src="shots/maria.png" style="left:92px" alt="Предварительный результат Марии с уточнениями">
+  <h2 style="left:498px;top:79px;font-size:56px">«Не знаю, какой<br>у меня статус»</h2>
+  <p style="left:498px;top:247px">В нашем примере Марии 21 год. Она живёт<br>в Москве, а прописана в Смоленской области.</p>
+  <p style="left:498px;top:369px">Если для подбора нужен статус, навигатор<br>отмечает, что уточнить. Пропущенный<br>ответ не считается совпадением.</p>
+  <p class="lime" style="left:498px;top:545px">Тем, кто и живёт, и прописан за пределами<br>области, доступны федеральные меры.</p>
+</section>
+<section aria-label="Как обновлять сведения">
+  <h2 style="top:74px;font-size:60px">Кто проверяет карточки?</h2>
+  <img src="../../static/img/glass-3.webp" alt="" style="top:37px;left:1041px;width:145px;height:145px">
+  <h3 class="blue" style="top:211px">Сервис следит за изменениями</h3>
+  <p style="top:270px;font-size:26px">Для федеральных мер он сверяет<br>текст статьи на pravo.gov.ru, для<br>областного закона отслеживает<br>публикации поправок.</p>
+  <p style="top:448px;font-size:26px">Если сервис обнаружил изменение<br>или срок проверки истёк, карточка<br>исчезает из подбора.</p>
+  <h3 class="blue" style="top:211px;left:686px">Эксперт проверяет смысл</h3>
+  <p style="top:270px;left:686px;font-size:26px">В кабинете редактор фонда может<br>изменить условия и текст. Эксперт<br>сверяет их с источником<br>и подтверждает публикацию.</p>
+  <p style="top:448px;left:686px;font-size:26px">Сервер на FastAPI сравнивает ответы<br>с правилами из базы данных без<br>участия языковой модели.</p>
+  <p style="top:622px;font-size:23px;font-weight:600">Команде не удалось подтвердить компенсацию аренды. Карточка осталась в черновиках.</p>
+</section>
+<section class="cobalt" aria-label="Цель пилота">
+  <h2 style="top:77px;font-size:62px">Цель пилота</h2>
+  <h2 class="lime" style="top:224px;font-size:165px">80%</h2>
+  <h3 style="top:428px">Минимальная доля<br>успешных попыток</h3>
+  <p style="left:555px;top:230px;font-size:31px">Участник без подсказок находит<br>нужную карточку и своими словами<br>объясняет, куда пойдёт и что<br>сделает первым.</p>
+  <p style="left:555px;top:445px;font-size:26px">Предлагаем начать в Смоленской области.<br>Просим фонд проверить с экспертом<br>10 учебных карточек и пригласить<br>5–8 добровольцев.</p>
+  <p style="top:635px;font-size:23px;font-weight:580">Сервис прошёл 121 автотест и 25 сценариев. Проверили работу с SQLite и PostgreSQL 16.2.</p>
+</section>
+</main>
+<script src="../../static/orb.js"></script>
+<script>
+const slides = [...document.querySelectorAll('section')];
+const stage = document.querySelector('main');
+function fit(){
+  const s = Math.min(innerWidth/1280, innerHeight/720);
+  stage.style.transform = 'translate(' + ((innerWidth-s*1280)/2) + 'px,' + ((innerHeight-s*720)/2) + 'px) scale(' + s + ')';
+}
+// The cover reuses the app's sphere. The poster also serves printing, reduced motion and devices without WebGL.
+const motion = matchMedia('(prefers-reduced-motion:reduce)');
+const screen = matchMedia('screen');
+const canvas = document.createElement('canvas');
+canvas.width=canvas.height=720;
+canvas.setAttribute('aria-hidden','true');
+canvas.className='orb';
+let glass,frame;
+function playCover(){
+  cancelAnimationFrame(frame);
+  canvas.remove();
+  if (page!==0 || !screen.matches || motion.matches || document.hidden) return;
+  try { glass ??= glassRenderer(canvas,true); } catch { return; }
+  if (!glass) return;
+  document.querySelector('img.orb').after(canvas);
+  const started=performance.now();
+  let last=-100;
+  const draw=now=>{
+    if(now-last>32) {
+      glass.draw((now-started)/1000);
+      last=now;
+    }
+    if(now-started<4800) frame=requestAnimationFrame(draw);
+  };
+  frame=requestAnimationFrame(draw);
+}
+motion.addEventListener('change',playCover);
+screen.addEventListener('change',playCover);
+document.addEventListener('visibilitychange',playCover);
+let page = 0;
+function select(n) {
+  page = Math.max(0, Math.min(slides.length-1, n));
+  slides.forEach((s,i)=>s.classList.toggle('current', i===page));
+  document.title = 'Сфе́ра. ' + (page===0?'Льготы и выплаты для выпускников':slides[page].getAttribute('aria-label'));
+  playCover();
+}
+function jump(n) { select(n); history.replaceState(null, '', '#' + (page+1)); }
+function fromHash() { select(Math.floor(Number(location.hash.slice(1))||1)-1); }
+addEventListener('keydown', e => {
+  if(e.ctrlKey || e.altKey || e.metaKey) return;
+  if([' ','ArrowRight','ArrowDown','PageDown'].includes(e.key)) { e.preventDefault(); jump(page+1); }
+  if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)) { e.preventDefault(); jump(page-1); }
+  if(e.key==='Home') jump(0);
+  if(e.key==='End') jump(slides.length-1);
+  if(e.code==='KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+});
+let start;
+addEventListener('touchstart', e=>start=e.touches[0].clientX, {passive:true});
+addEventListener('touchend', e=>{
+  const delta=start-e.changedTouches[0].clientX;
+  if(Math.abs(delta)>45) jump(page+Math.sign(delta));
+});
+addEventListener('hashchange', fromHash);
+addEventListener('resize', fit);
+fromHash(); fit();
+</script>
+</body>
+</html>

@@ -24,6 +24,7 @@ from sqlalchemy.engine import Engine
 
 from app import db
 from app.config import DATA_DIR
+from app.storage import VersionConflict
 
 IPS_URL = "http://ips.pravo.gov.ru/api/ips/legislation/document?baseid=None&hash={hash}"
 
@@ -308,10 +309,15 @@ class LegalWatch:
         for card in cards:
             if not card.legal_refs:
                 continue
-            if any(ref.act_id not in parsed for ref in card.legal_refs):
-                continue  # нет свежих данных по одному из законов — состояние не меняем
+            incomplete = any(ref.act_id not in parsed for ref in card.legal_refs)
+            if incomplete and card.legal_state != "ok":
+                continue  # не снимаем блокировку, пока не проверены все основания
             state, notes, new_refs, changed_refs = "ok", [], [], False
             for ref in card.legal_refs:
+                # Сбой одного источника не отменяет обнаруженную поправку в другом.
+                if ref.act_id not in parsed:
+                    new_refs.append(ref)
+                    continue
                 act = parsed[ref.act_id]
                 text = act.articles.get(ref.article)
                 if text is None:
@@ -348,7 +354,11 @@ class LegalWatch:
 
             note = " ".join(notes) or None
             if state != card.legal_state or note != card.legal_note or changed_refs:
-                self._store.set_legal_state(card.id, state, note, new_refs)
+                try:
+                    self._store.set_legal_state(card.id, state, note, new_refs, expected_version=card.version)
+                except VersionConflict as exc:
+                    errors[card.id] = str(exc)
+                    continue
                 if state != "ok" and card.legal_state == "ok":
                     held.append({"id": card.id, "state": state, "note": note})
                 elif state == "ok" and card.legal_state != "ok":
@@ -419,6 +429,13 @@ class LegalWatch:
         card = self._store.get(card_id)
         if not card:
             raise KeyError(f"Карточка '{card_id}' не найдена.")
+        if card.legal_state == "missing":
+            # Последний снимок относится к прежней редакции: в актуальной статьи уже нет.
+            raise ValueError("Статья не найдена. Проверьте привязку к закону и повторите сверку.")
+        if not card.legal_refs:
+            raise ValueError("Сначала привяжите карточку к закону.")
+        if expected_version is None:
+            expected_version = card.version
         new_refs = []
         for ref in card.legal_refs:
             current = self._last_snapshot(ref.act_id, ref.article)

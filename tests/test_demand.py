@@ -99,7 +99,7 @@ def test_clarify_causes_match_engine_for_every_answer_combination():
 
 
 def test_report_counts_measures_causes_and_answer_types():
-    client, _ = make_client()
+    client, _ = make_client(app_env="demo")
     send(client, 30)
     send(client, 10, status="unknown")
     send(client, 6, employment_status="skip")
@@ -151,7 +151,7 @@ def test_partial_answers_feed_the_funnel_but_not_the_totals():
 
 
 def test_cards_views_and_complaints():
-    client, _ = make_client()
+    client, _ = make_client(app_env="demo")
     send(client, 40)
     for _ in range(20):
         client.post("/api/analytics/event", json={"event": "card_viewed", "card_id": "fed-housing-right"})
@@ -166,7 +166,7 @@ def test_cards_views_and_complaints():
 
 
 def test_lost_impressions_after_law_change():
-    client, _ = make_client()
+    client, _ = make_client(app_env="demo")
     held = client.post("/api/editor/legal/sync", headers=H).json()["held"]
     assert "fed-unemployment-benefit" in [h["id"] for h in held]
     send(client, 35)
@@ -231,7 +231,7 @@ SECRETS = ["Иванов Иван Иванович", "паспорт 6601 123456
 
 
 def test_nothing_personal_reaches_the_counters():
-    client, _ = make_client()
+    client, _ = make_client(app_env="demo")
     hostile = {"region": SECRETS[0], "registration_region": SECRETS[1], "age": 19, "status": SECRETS[2],
                "study_status": SECRETS[3], "employment_status": "employed", "housing_status": "renting"}
     headers = {"X-Forwarded-For": "203.0.113.77", "User-Agent": "secret-agent/1.0", "Cookie": "sid=abc123"}
@@ -253,7 +253,7 @@ def test_nothing_personal_reaches_the_counters():
             assert key in _VOCAB[metric][0] and detail in _VOCAB[metric][1], (metric, key, detail)
         else:
             assert key in card_ids and detail in _CARD_VOCAB[metric], (metric, key, detail)
-    dump = repr(rows) + repr(table_rows(client, db.event_counters)) + repr(live(client))
+    dump = repr(rows) + repr(table_rows(client, db.event_counters)) + repr(table_rows(client, db.error_reports)) + repr(live(client))
     for needle in [*SECRETS, "203.0.113.77", "testclient", "secret-agent", "abc123"]:
         assert needle not in dump, needle
     # текст вместо региона учтён как «не из перечня», а не сохранён

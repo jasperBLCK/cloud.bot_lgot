@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Optional
 
 from app.citations import derived_source, has_displayable_ref, publication_problems
+from app.config import pilot_today
 from app.models import (
     ActionPlan,
     AuditTrace,
@@ -77,9 +79,8 @@ def detect_contradictions(survey: SurveyInput) -> list[str]:
         "unemployed",
     }:
         issues.append(
-            "Вы указали одновременно очное обучение на бюджете и поиск работы как безработный. "
-            "По закону студенты-очники не могут получить статус безработного в Центре занятости — "
-            "уточните, завершили ли вы очное обучение."
+            "Вы учитесь очно и ищете работу. Для пособия важно, признает ли вас центр занятости "
+            "безработным. Если вы уже закончили учёбу, измените ответ об обучении."
         )
     if (
         survey.age is not None
@@ -99,10 +100,12 @@ def evaluate_measures(
     today: Optional[date] = None,
     ruleset_version: str = "",
     legal_basis: Optional[Callable[[Measure], list[LegalCitation]]] = None,
+    *,
+    catalog: bool = False,
 ) -> EvaluationResponse:
     """`legal_basis` собирает для карточки ссылки на нормы из привязок и сохранённых официальных
     текстов. Карточка, для которой он ничего не вернул, пользователю не показывается."""
-    eval_date = today or date.today()
+    eval_date = today or pilot_today()
     basis_by_id: dict[str, list[LegalCitation]] = {}
 
     filtered_draft = 0
@@ -133,7 +136,7 @@ def evaluate_measures(
             continue
         if legal_basis is not None:
             basis_by_id[m.id] = legal_basis(m)
-            if not basis_by_id[m.id]:
+            if len(basis_by_id[m.id]) != len(m.legal_refs):
                 filtered_unconfirmed_legal += 1
                 continue
         active_measures.append(m)
@@ -181,34 +184,39 @@ def evaluate_measures(
     matched: list[EvaluatedMeasure] = []
     needs_clarification: list[EvaluatedMeasure] = []
     excluded: list[ExcludedMeasure] = []
-    unknown_fields: dict[str, int] = {}
+    unknown_fields = Counter()
 
     upcoming: list[tuple[Measure, bool]] = []
 
     for m in sorted(active_measures, key=lambda x: (-x.priority, x.id)):
-        verdict = _evaluate_one(m, survey, residence_region, reg_region, unknown_fields)
+        verdict = _evaluate_one(m, survey, catalog=catalog)
         if verdict.reject_reason:
             excluded.append(ExcludedMeasure(id=m.id, title=m.title, reason=verdict.reject_reason))
             # Мера отсечена только из-за того, что возраст ещё не наступил? Тогда это будущий шаг плана.
             if survey.age is not None and m.rules.age_min is not None and survey.age < m.rules.age_min:
-                probe = _evaluate_one(
-                    m, survey.model_copy(update={"age": m.rules.age_min}), residence_region, reg_region, {}
-                )
+                probe = _evaluate_one(m, survey.model_copy(update={"age": m.rules.age_min}))
                 if not probe.reject_reason:
                     upcoming.append((m, bool(probe.clarify)))
             continue
+        # Уточнение имеет смысл только по карточкам, оставшимся после всех проверок.
+        # Не просим повторно ответить на вопрос, который пользователь явно отложил.
+        unknown_fields.update(
+            name for name in verdict.causes
+            if name in QUESTION_BY_FIELD and getattr(survey, name) != "skip"
+            and not (name == "age" and survey.age_response == "skip")
+        )
         basis = basis_by_id.get(m.id, [])
         source = derived_source(basis)
         item = EvaluatedMeasure(
             # Источник в выдаче собран из привязки к закону, а не из текста, введённого редактором.
             measure=m.model_copy(update={"official_source": source}) if source else m,
             legal_basis=basis,
-            match_level="needs_clarification" if verdict.clarify else "matched",
+            match_level="needs_clarification" if verdict.clarify or catalog else "matched",
             reasons=verdict.reasons,
             missing_or_clarify=verdict.clarify,
             registration_note=verdict.reg_note,
         )
-        (needs_clarification if verdict.clarify else matched).append(item)
+        (needs_clarification if item.match_level == "needs_clarification" else matched).append(item)
 
     fallback_guidance: Optional[str] = None
     if not matched and not needs_clarification:
@@ -283,29 +291,29 @@ QUESTION_BY_FIELD = {
 class _Verdict:
     reasons: list[str] = field(default_factory=list)
     clarify: list[str] = field(default_factory=list)
+    causes: list[str] = field(default_factory=list)
     reg_note: Optional[str] = None
     reject_reason: Optional[str] = None
 
 
-def _evaluate_one(
-    m: Measure,
-    survey: SurveyInput,
-    residence_region: Optional[str],
-    reg_region: Optional[str],
-    unknown_fields: dict[str, int],
-) -> _Verdict:
+def _evaluate_one(m: Measure, survey: SurveyInput, *, catalog: bool = False) -> _Verdict:
     """Трёхзначная логика: подходит / нужно уточнить / не подходит (с объяснением причины)."""
     v = _Verdict()
+    residence_region = None if _is_unknown(survey.region) else survey.region
+    reg_region = None if _is_unknown(survey.registration_region) else survey.registration_region
 
     def unknown(field_name: str, text: str) -> None:
         v.clarify.append(text)
-        unknown_fields[field_name] = unknown_fields.get(field_name, 0) + 1
+        v.causes.append(field_name)
 
     # 1. Регион
     if m.scope == "regional":
         region_label = ", ".join(m.regions)
         not_here = f"Мера действует только в регионе: {region_label}."
-        if m.requires_registration_region:
+        if catalog:
+            v.reasons.append(f"Регион действия — {region_label}")
+            v.clarify.append(f"Проверьте регион {'регистрации' if m.requires_registration_region else 'проживания'}.")
+        elif m.requires_registration_region:
             if reg_region:
                 if reg_region not in m.regions:
                     v.reject_reason = f"{not_here} Важна регистрация, а вы зарегистрированы в другом регионе."
@@ -334,9 +342,9 @@ def _evaluate_one(
     else:
         v.reasons.append("Федеральная мера — действует по всей России")
         if m.requires_registration_region and reg_region and residence_region and reg_region != residence_region:
-            v.reg_note = f"Оформляется по месту постоянной регистрации ({reg_region})."
-        elif m.requires_registration_region and not reg_region and residence_region:
-            v.reg_note = "Обычно оформляется по месту постоянной регистрации — уточните, если прописка в другом регионе."
+            v.reg_note = "Вы живёте и зарегистрированы в разных регионах. Уточните, где можно подать заявление."
+        elif m.requires_registration_region and not reg_region:
+            unknown("registration_region", "Уточните регион постоянной регистрации и где подать заявление.")
 
     rules = m.rules
 
@@ -355,16 +363,18 @@ def _evaluate_one(
         elif rules.age_min is not None and survey.age < rules.age_min:
             v.reject_reason = f"Мера действует с {rules.age_min} лет."
             return v
+        elif rules.age_max is not None and survey.age == rules.age_max and rules.age_max < 99:
+            unknown("age_boundary", f"Вам уже {rules.age_max}. Уточните, действует ли мера в вашем возрасте.")
         elif rules.age_max is not None and survey.age > rules.age_max:
             if not rules.retained_after_age_max:
                 v.reject_reason = f"Мера действует до {rules.age_max} лет."
                 return v
-            v.clarify.append(
+            unknown("age_retained",
                 f"Право возникает до {rules.age_max} лет. Если оно появилось у вас раньше "
                 "(например, вы начали учёбу до этого возраста), оно может сохраняться — уточните это при обращении."
             )
         else:
-            v.reasons.append(f"Возраст ({survey.age} лет) подходит под условия")
+            v.reasons.append(f"Возраст подходит — {survey.age} {_plural(survey.age, 'год', 'года', 'лет')}")
 
     # 3–6. Статус, учёба, занятость, жильё
     checks = [
@@ -392,6 +402,12 @@ def _evaluate_one(
         else:
             v.reasons.append(f"{ok_prefix}: {labels.get(value, value)}")
     return v
+
+
+def clarify_causes(m: Measure, survey: SurveyInput) -> list[str]:
+    """Ключи для счётчиков не содержат самих ответов или текста объяснений."""
+    verdict = _evaluate_one(m, survey)
+    return [] if verdict.reject_reason else verdict.causes
 
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
@@ -536,13 +552,12 @@ def build_action_plan(
             if doc not in checklist:
                 checklist.append(doc)
     ordered = sorted(steps.values(), key=lambda s: s.needs_clarification)
-    next_q = None
-    if unknown_fields:
-        top = max(unknown_fields.items(), key=lambda kv: kv[1])[0]
-        next_q = QUESTION_BY_FIELD.get(top)
+    top = max(unknown_fields, key=unknown_fields.get, default=None)
     deadlines = (
-        build_deadlines([*matched, *needs_clarification], upcoming or [], survey, today or date.today())
+        build_deadlines([*matched, *needs_clarification], upcoming or [], survey, today or pilot_today())
         if survey is not None
         else []
     )
-    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=next_q, deadlines=deadlines)
+    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=QUESTION_BY_FIELD.get(top),
+                      next_best_field=top, next_best_count=unknown_fields.get(top, 0),
+                      relevant_questions=list(unknown_fields), deadlines=deadlines)

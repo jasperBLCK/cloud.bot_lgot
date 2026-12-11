@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -9,19 +9,13 @@ from sqlalchemy import delete, desc, func, insert, select, update
 from sqlalchemy.engine import Connection, Engine
 
 from app import db
-from app.config import DATA_DIR
+from app.config import DATA_DIR, pilot_today
 from app.models import LegalRef, Measure, MeasureUpdate
 
 SEED_FILE = DATA_DIR / "measures.json"
 
-# Правка этих полей меняет смысл карточки — привязку к редакции закона нужно подтвердить заново.
-_SERVICE_FIELDS = {"expected_version"}
-
-
-# Поля, которые редактор может менять, не отправляя карточку на повторную проверку юристом.
-_NON_CONTENT_FIELDS = {"status", "next_review_at"}
 _NEEDS_REVIEWER = ("Публиковать можно только карточку, подтверждённую проверяющим (юристом). "
-                   "Сохраните её как черновик — она появится в очереди на подтверждение.")
+                   "Сохраните её как черновик. Она появится в очереди на подтверждение.")
 
 
 class NotAllowed(Exception):
@@ -43,9 +37,10 @@ class MeasureStore:
     Каждое изменение — одна транзакция: новая версия + ревизия + запись в журнале.
     """
 
-    def __init__(self, engine: Engine, seed_path: Path = SEED_FILE):
+    def __init__(self, engine: Engine, seed_path: Path = SEED_FILE, *, require_approval: bool = False):
         self._engine = engine
         self._seed_path = seed_path
+        self.require_approval = require_approval
         with self._engine.begin() as conn:
             if conn.execute(select(func.count()).select_from(db.measures)).scalar_one() == 0:
                 self._load_seed(conn)
@@ -153,6 +148,13 @@ class MeasureStore:
 
     # --- правила публикации ---
 
+    def needs_approval(self, measure: Measure) -> bool:
+        # У учебных данных source_checked означает только сверку командой,
+        # в том числе при открытии существующей демонстрационной базы в production.
+        return self.require_approval and (
+            measure.is_demo or measure.verification != "source_checked" or not measure.verified_at
+        )
+
     @staticmethod
     def validate_for_publish(measure: Measure) -> None:
         errors: list[str] = []
@@ -164,17 +166,34 @@ class MeasureStore:
             errors.append("Для публикации требуется срок следующей проверки (next_review_at).")
         if not measure.editor or len(measure.editor.strip()) < 2:
             errors.append("Для публикации требуется указать ответственного редактора.")
-        if not measure.how_to_apply:
+        if not any(step.strip() for step in measure.how_to_apply):
             errors.append("Для публикации нужен хотя бы один шаг в инструкции «как оформить».")
-        if measure.scope == "regional" and not measure.regions:
+        if not measure.short_description.strip() or not measure.amount_or_calc.strip():
+            errors.append("Для публикации нужны описание меры и размер или принцип расчёта.")
+        if measure.scope == "regional" and not any(region.strip() for region in measure.regions):
             errors.append("Для региональной меры нужно указать регион.")
-        for field in ("verified_at", "next_review_at"):
+        if (measure.rules.age_min is not None and measure.rules.age_max is not None
+                and measure.rules.age_min > measure.rules.age_max):
+            errors.append("Минимальный возраст превышает максимальный.")
+        dates = {}
+        for field in ("data_collected_at", "verified_at", "next_review_at"):
             value = getattr(measure, field)
-            if value:
-                try:
-                    datetime.strptime(value, "%Y-%m-%d")
-                except ValueError:
-                    errors.append(f"Поле {field} должно быть датой в формате ГГГГ-ММ-ДД.")
+            if not value and field != "data_collected_at":
+                continue
+            try:
+                dt = date.fromisoformat(value)
+                if dt.isoformat() != value:
+                    raise ValueError
+                dates[field] = dt
+            except ValueError:
+                errors.append(f"Поле {field} должно быть датой в формате ГГГГ-ММ-ДД.")
+        today = pilot_today()
+        if dates.get("verified_at", today) > today:
+            errors.append("Дата проверки не может быть в будущем.")
+        if dates.get("data_collected_at", date.min) > dates.get("verified_at", today):
+            errors.append("Дата сбора сведений должна быть не позже даты проверки.")
+        if dates.get("next_review_at", today) < today:
+            errors.append("Срок проверки уже истёк. Проверьте карточку и укажите новую дату.")
         from app.citations import publication_problems
 
         errors += publication_problems(measure)
@@ -195,16 +214,43 @@ class MeasureStore:
             for r in incoming
         ]
 
+    @staticmethod
+    def _initial_refs(conn: Connection, incoming: list[LegalRef]) -> list[LegalRef]:
+        """Для первой привязки можно использовать точную копию уже сверенной нормы.
+
+        Переносится только ссылка, не решение эксперта по самой карточке.
+        Отпечаток всё равно проверяется по сохранённому тексту при выдаче.
+        """
+        if not incoming:
+            return []
+        from app.engine import is_expired
+
+        today = pilot_today()
+        trusted = {}
+        rows = conn.execute(select(db.measures.c.payload).where(db.measures.c.status == "published"))
+        for row in rows:
+            card = Measure(**row.payload)
+            if card.legal_state != "ok" or is_expired(card, today):
+                continue
+            for ref in card.legal_refs:
+                if ref.checked_fingerprint:
+                    trusted[(ref.act_id, ref.article, ref.clause)] = ref
+        return [
+            trusted.get((ref.act_id, ref.article, ref.clause))
+            or LegalRef(act_id=ref.act_id, article=ref.article, clause=ref.clause)
+            for ref in incoming
+        ]
+
     # --- запись ---
 
     def create(self, measure: Measure, note: str = "Создание карточки", actor: str = "editor",
                role: str = "admin") -> Measure:
         from app.legal import ACTS
 
-        if role == "editor":
+        if self.require_approval or role == "editor":
             if measure.status == "published":
                 raise NotAllowed(_NEEDS_REVIEWER)
-            measure = measure.model_copy(update={"verification": "needs_expert"})
+            measure = measure.model_copy(update={"verification": "needs_expert", "verified_at": None})
 
         unknown = [r.act_id for r in measure.legal_refs if r.act_id not in ACTS]
         if unknown:
@@ -212,12 +258,12 @@ class MeasureStore:
         if measure.status == "published":
             self.validate_for_publish(measure)
         measure = measure.model_copy(update={
-            "version": 1, "legal_state": "ok", "legal_note": None,
-            "legal_refs": self._trusted_refs(measure.legal_refs, []),
+            "version": 1, "legal_state": "ok", "legal_note": None, "is_demo": True,
         })
         with self._engine.begin() as conn:
             if self._get(conn, measure.id):
                 raise ValueError(f"Карточка с id '{measure.id}' уже существует.")
+            measure.legal_refs = self._initial_refs(conn, measure.legal_refs)
             self._insert(conn, measure, note)
             self._audit(conn, actor, "create", measure.id, {"status": measure.status})
         return measure
@@ -238,28 +284,30 @@ class MeasureStore:
                     "Обновите страницу, чтобы не затереть чужие правки."
                 )
             data = existing.model_dump()
-            if role == "editor":
-                updates.pop("verification", None)
-                content_changed = any(
-                    k not in _NON_CONTENT_FIELDS and data.get(k) != v for k, v in updates.items()
-                )
-                if content_changed:
-                    updates["verification"] = "needs_expert"
-                publishing = updates.get("status", existing.status) == "published"
-                if publishing and (content_changed or existing.verification != "source_checked"):
-                    raise NotAllowed(_NEEDS_REVIEWER)
+            updates.pop("verification", None)
+            if "legal_refs" in updates:
+                if updates["legal_refs"] is None:
+                    raise ValueError("Укажите список привязок к закону.")
+                incoming = [LegalRef(**r) for r in updates["legal_refs"]]
+                refs = (self._trusted_refs(incoming, existing.legal_refs) if existing.legal_refs
+                        else self._initial_refs(conn, incoming))
+                updates["legal_refs"] = [ref.model_dump() for ref in refs]
+            if self.require_approval or role == "editor":
+                # Продление срока также требует подтверждения. Иначе простая правка даты
+                # могла бы вернуть в выдачу давно устаревшие сведения.
+                if any(k != "status" and data.get(k) != v for k, v in updates.items()):
+                    updates.update(verification="needs_expert", verified_at=None)
             data.update(updates)
             data["version"] = existing.version + 1
             data["legal_state"] = existing.legal_state
             data["legal_note"] = existing.legal_note
-            data["legal_refs"] = self._trusted_refs(
-                [LegalRef(**r) if isinstance(r, dict) else r for r in data["legal_refs"]], existing.legal_refs
-            )
             updated = Measure(**data)
             unknown = [r.act_id for r in updated.legal_refs if r.act_id not in ACTS]
             if unknown:
                 raise ValueError(f"Неизвестный закон в привязке: {', '.join(unknown)}.")
             if updated.status == "published":
+                if self.needs_approval(updated) or (role == "editor" and updated.verification != "source_checked"):
+                    raise NotAllowed(_NEEDS_REVIEWER)
                 self.validate_for_publish(updated)
             return self._save(conn, existing, updated, note, actor, "update", {"fields": sorted(updates)})
 
@@ -286,18 +334,24 @@ class MeasureStore:
             data["legal_refs"] = self._trusted_refs(
                 [LegalRef(**r) for r in data.get("legal_refs", [])], existing.legal_refs
             )
+            if self.require_approval:
+                # Старый текст может уже не соответствовать действующей редакции закона.
+                data.update(status="draft", verification="needs_expert", verified_at=None)
             restored = Measure(**data)
             if restored.status == "published":
                 self.validate_for_publish(restored)
             return self._save(conn, existing, restored, f"Откат к версии v{target_version}", actor, "rollback",
                               {"target_version": target_version})
 
-    def set_legal_state(self, measure_id: str, state: str, note: Optional[str], refs: list[LegalRef]) -> Measure:
+    def set_legal_state(self, measure_id: str, state: str, note: Optional[str], refs: list[LegalRef],
+                        *, expected_version: int) -> Measure:
         """Вызывается сверкой с законодательной базой."""
         with self._engine.begin() as conn:
             existing = self._get(conn, measure_id)
             if not existing:
                 raise KeyError(measure_id)
+            if expected_version != existing.version:
+                raise VersionConflict("Карточка изменилась во время сверки. Повторите сверку.")
             updated = existing.model_copy(
                 update={"legal_state": state, "legal_note": note, "legal_refs": refs, "version": existing.version + 1}
             )
@@ -316,7 +370,7 @@ class MeasureStore:
             updated = existing.model_copy(
                 update={
                     "legal_state": "ok", "legal_note": None, "legal_refs": refs, "editor": editor,
-                    "verified_at": _now().date().isoformat(), "version": existing.version + 1,
+                    "verified_at": pilot_today().isoformat(), "version": existing.version + 1,
                 }
             )
             return self._save(conn, existing, updated, "Редактор подтвердил соответствие действующей редакции",
@@ -335,10 +389,11 @@ class MeasureStore:
                 raise ValueError("Сначала разберите изменение закона-источника по этой карточке.")
             updated = existing.model_copy(update={
                 "verification": "source_checked", "editor": reviewer_name,
-                "verified_at": _now().date().isoformat(), "version": existing.version + 1,
+                "verified_at": pilot_today().isoformat(), "version": existing.version + 1,
+                "is_demo": not self.require_approval,
                 "status": "published" if publish else existing.status,
             })
-            if updated.status == "published":
+            if self.require_approval or updated.status == "published":
                 self.validate_for_publish(updated)
             return self._save(conn, existing, updated, "Проверяющий подтвердил карточку по первоисточнику",
                               actor, "approve", {"published": updated.status == "published"})

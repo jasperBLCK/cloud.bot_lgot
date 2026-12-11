@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -10,6 +11,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
 DEMO_EDITOR_PIN = "detinashi2026"
+
+
+def pilot_today() -> date:
+    """Сроки пилота в Смоленской области считаем по Москве, даже на сервере в UTC."""
+    return datetime.now(timezone(timedelta(hours=3))).date()
 
 
 def _sha256(value: str) -> str:

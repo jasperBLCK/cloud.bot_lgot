@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сфе́ра. Лист модератора пилота</title>
+<style>
+@font-face { font-family:Golos; src:url(../../static/fonts/golos-text.woff2); font-weight:400 900; }
+* { box-sizing:border-box; }
+body { background:#f4f5ef; margin:auto; max-width:860px; color:#18221e; padding:24px; font:17px/1.48 Golos,Arial,sans-serif; }
+p { margin:.5em 0; }
+header { display:flex; align-items:center; gap:9px; font-size:26px; font-weight:720; letter-spacing:-.04em; }
+h1 { margin:.8em 0 .45em; font-size:clamp(32px,5vw,45px); letter-spacing:-.04em; line-height:1.05; }
+h2 { font-size:22px; letter-spacing:-.025em; margin:1.3em 0 .35em; }
+section { margin:28px 0; padding:20px 24px; background:#dafa84; border-radius:20px; print-color-adjust:exact; }
+section h2 { margin:0; }
+section small { color:#18221e; }
+small { color:#52605a; font-size:15px; }
+button,select { color:#18221e; border:1px solid #78857e; background:white; font:inherit; border-radius:13px; padding:11px 15px; text-align:left; min-height:46px; }
+button:not(:disabled), select:not(:disabled) { cursor:pointer; }
+button:hover:not(:disabled) { border-color:#234ce1; color:#183ba7; background:#e9eeff; }
+button:disabled,select:disabled { opacity:.63; }
+:focus-visible { outline:solid 3px #234ce1; outline-offset:3px; }
+#outcomes { display:grid; gap:10px; }
+#outcomes button { display:flex; gap:18px; justify-content:space-between; align-items:center; }
+b { color:#234ce1; font-size:20px; }
+label { margin-top:1em; display:flex; align-items:center; gap:12px; }
+#controls { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:22px; }
+#progress { font-variant-numeric:tabular-nums; }
+#summary { font-size:20px; font-weight:600; }
+@media print {
+  body { background:white; padding:0; font-size:16px; }
+  button:disabled,select:disabled { opacity:1; }
+  #controls,.private { display:none; }
+  button,select { padding:0; border:0; appearance:none; min-height:0; }
+}
+</style>
+</head>
+<body>
+<header><img width="34" src="../../static/img/mark.svg" alt="">сфе́ра</header>
+<h1>Лист модератора пилота</h1>
+<p>Проверяем, сможет ли выпускник самостоятельно найти карточку и своими словами объяснить, куда обратиться и что сделать первым.</p>
+<p class="private"><small>Перед пилотом сотрудник фонда проверяет карточки и согласует задание с экспертом. Встреча добровольная. Используйте вымышленную ситуацию, не запрашивайте документы или личные сведения.</small></p>
+<section>
+<h2>Пример задания</h2>
+<p>Артёму 19 лет. Он выпускник детского дома, живёт и прописан в Смоленской области. Учится очно на бюджете в колледже. Как ему узнать о социальной стипендии? Найдите информацию в навигаторе «Сфе́ра». Объясните, куда пойдёт Артём и что спросит.</p>
+<p><small>Модератору. До начала определите с экспертом, какую карточку, место и первое действие считать верным ответом. Не показывайте участнику этот лист. Используйте единые условия для всей группы.</small></p>
+</section>
+<label for="size">Участников в группе
+<select id="size"><option>5</option><option>6</option><option>7</option><option>8</option></select>
+</label>
+<p id="goal"></p>
+<h2>Итоги задания</h2>
+<p class="private">После каждой попытки выберите один исход. Учитывайте по одной попытке на участника. Пропустите тех, кто отозвал согласие.</p>
+<div id="outcomes">
+<button>Сам нашёл карточку и объяснил следующий шаг <b>0</b></button>
+<button>Сам нашёл карточку, для объяснения понадобилась помощь <b>0</b></button>
+<button>Не нашёл карточку без подсказки <b>0</b></button>
+</div>
+<div aria-live="polite">
+<p id="progress"></p>
+<p id="summary"></p>
+</div>
+<div id="controls">
+<button id="undo">Отменить последнее</button>
+<button id="print" disabled>Распечатать итог</button>
+<button id="clear">Очистить</button>
+</div>
+<small>Только общие числа, без имён и анкет. После закрытия или обновления страницы счётчики обнулятся. Вывод относится только к этой группе.</small>
+<script>
+const el = id=>document.getElementById(id);
+const buttons = [...el('outcomes').querySelectorAll('button')];
+let totals=[0,0,0], last=null;
+function update(){
+  const target=Number(el('size').value);
+  const minimum=Math.ceil(target*.8);
+  const count=totals.reduce((a,b)=>a+b,0);
+  const finished=count===target;
+  el('goal').textContent='Для порога 80% нужно не меньше '+minimum+' успешных попыток из '+target+'.';
+  el('size').disabled=count>0;
+  buttons.forEach((b,i)=>{
+    b.querySelector('b').textContent=totals[i];
+    b.disabled=finished;
+  });
+  el('progress').textContent='Учтено '+count+' из '+target+'.';
+  el('summary').textContent='';
+  if(finished) {
+    const rate=(100*totals[0]/target).toLocaleString('ru-RU',{maximumFractionDigits:1});
+    el('summary').textContent='Успешно справились '+totals[0]+' из '+target+' ('+rate+'%). '+(totals[0]>=minimum?'Цель достигнута.':'Цель пока не достигнута.');
+  }
+  el('clear').disabled=!count;
+  el('print').disabled=!finished;
+  el('undo').disabled=last===null;
+}
+buttons.forEach((b,i)=>b.onclick=()=>{totals[i]++; last=i; update();});
+el('undo').onclick=()=>{if(last!==null)totals[last]--; last=null; update();};
+el('size').onchange=update;
+el('clear').onclick=()=>{if(confirm('Обнулить все счётчики?')) {totals=[0,0,0]; last=null; update();}};
+el('print').onclick=()=>print();
+update();
+</script>
+</body>
+</html>

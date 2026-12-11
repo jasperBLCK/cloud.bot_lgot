@@ -62,7 +62,7 @@ function loadSurvey() {
 }
 
 function saveSurvey() {
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(survey));
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(survey)); } catch { /* В приватном режиме работаем до перезагрузки. */ }
 }
 
 function escapeHtml(str) {
@@ -86,18 +86,19 @@ async function trackEvent(event, card_id = null) {
 }
 
 // --- Tabs & Modals ---
-document.querySelectorAll(".nav-tab").forEach((btn) => {
+function selectTab(name) {
+  document.querySelectorAll(".nav-tab").forEach(b=>b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach(panel=>panel.classList.toggle("active", panel.id === "tab-"+name));
+  if (name === "analytics") loadAnalytics();
+  if (name === "editor" && editorPin) loadEditorMeasures();
+  window.scrollTo({top:0});
+}
+
+document.querySelectorAll(".nav-tab").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
-    if (btn.dataset.tab === "analytics") {
-      loadAnalytics();
-    }
-    if (btn.dataset.tab === "editor" && editorPin) {
-      loadEditorMeasures();
-    }
+    const name=btn.dataset.tab;
+    selectTab(name);
+    if(name==="chat" && view==="intro") navRoot().querySelector('[data-action="start"]')?.click();
   });
 });
 
@@ -134,22 +135,6 @@ const STEPS = [
     ],
   },
   {
-    key: "registration_region",
-    short: "Прописка",
-    question: "Где у вас постоянная регистрация (прописка)?",
-    why: "Жильё и помощь центра занятости оформляют по месту прописки, а не там, где вы живёте.",
-    explain:
-      "Постоянная регистрация — это адрес, записанный в паспорте на странице «Место жительства». Временная регистрация в общежитии сюда не относится. Если не помните — выберите «Не знаю», это не помешает получить план.",
-    dynamicOptions: () => {
-      const opts = [];
-      const here = survey.region && !SOFT_VALUES.includes(survey.region) && survey.region !== "Другой регион";
-      if (here) opts.push([survey.region, `Там же, где живу — ${survey.region}`]);
-      if (survey.region !== "Смоленская область") opts.push(["Смоленская область", "В Смоленской области"]);
-      opts.push(["Другой регион", here ? "В другом регионе" : "В другом регионе России"]);
-      return opts;
-    },
-  },
-  {
     key: "age",
     short: "Возраст",
     question: "Сколько вам полных лет?",
@@ -162,7 +147,7 @@ const STEPS = [
     key: "status",
     short: "Статус",
     question: "Что из этого про вас?",
-    why: "Почти все меры в навигаторе положены именно при таком статусе.",
+    why: "Статус помогает сравнить вашу ситуацию с условиями поддержки. Если сомневаетесь, выберите «Не знаю».",
     explain:
       "Статус подтверждается документом: справкой органа опеки или решением суда. Если не уверены, что он у вас есть, — выберите «Не знаю». Тогда план начнётся с того, где это выяснить.",
     options: [
@@ -179,7 +164,7 @@ const STEPS = [
     question: "Вы сейчас учитесь?",
     why: "От формы учёбы зависят стипендия, проезд и выплаты при выпуске.",
     explain:
-      "«Очно» — вы ходите на занятия в будни. «На бюджете» — за учёбу не платите ни вы, ни кто-то за вас. Если учитесь заочно, по вечерам или платно — выберите второй вариант.",
+      "Форма обучения указана в справке из учебного заведения. «На бюджете» — за учёбу не платите ни вы, ни кто-то за вас. Если учитесь заочно, по вечерам или платно — выберите второй вариант.",
     options: [
       ["full_time_budget", "Да, очно и бесплатно", "колледж, техникум или вуз, бюджетное место"],
       ["part_time", "Да, но заочно или платно"],
@@ -190,11 +175,11 @@ const STEPS = [
     key: "employment_status",
     short: "Работа",
     question: "Как у вас сейчас с работой?",
-    why: "Нужно, чтобы проверить пособие для тех, кто ищет работу впервые, и условия выплаты на жильё.",
+    why: "Этот ответ важен для пособия тем, кто впервые ищет работу.",
     explain:
-      "«Официально» — по трудовому договору или как самозанятый. Подработка во время учёбы и практика не считаются: если кроме них работы не было, выберите «Ищу первую работу».",
+      "«Официально» — по трудовому договору или как самозанятый. Если у вас была только практика или подработка, уточните в центре занятости, как её учтут.",
     options: [
-      ["seeking_first_job", "Ищу первую работу", "официально ещё не работал(а)"],
+      ["seeking_first_job", "Ищу первую работу", "в том числе если была только временная работа во время учёбы"],
       ["unemployed", "Ищу работу, раньше уже работал(а) официально"],
       ["employed", "Работаю официально или самозанятый(ая)"],
     ],
@@ -203,7 +188,7 @@ const STEPS = [
     key: "housing_status",
     short: "Жильё",
     question: "Как у вас с жильём?",
-    why: "Нужно, чтобы проверить право на жильё от государства.",
+    why: "По этому ответу подберём жилищные программы, условия которых стоит проверить.",
     explain:
       "«Своё жильё» — квартира или дом в собственности либо по договору социального найма. «Закреплённое» — жильё, которое сохранили за вами, пока вы были в детском доме. Общежитие и съёмная квартира своим жильём не считаются.",
     options: [
@@ -212,6 +197,22 @@ const STEPS = [
       ["unsuitable_housing", "Жильё есть, но жить в нём нельзя", "аварийное, тесное или там живут лишённые прав родители"],
       ["has_housing", "Есть своё жильё, в нём можно жить"],
     ],
+  },
+  {
+    key: "registration_region",
+    short: "Прописка",
+    question: "Где у вас постоянная регистрация (прописка)?",
+    why: "Для некоторых мер важно уточнить регион обращения. Он может отличаться от места проживания.",
+    explain:
+      "Постоянная регистрация — это адрес, записанный в паспорте на странице «Место жительства». Временная регистрация в общежитии сюда не относится. Если не помните — выберите «Не знаю», это не помешает получить план.",
+    dynamicOptions: () => {
+      const opts = [];
+      const here = survey.region && !SOFT_VALUES.includes(survey.region) && survey.region !== "Другой регион";
+      if (here) opts.push([survey.region, `Там же, где живу — ${survey.region}`]);
+      if (survey.region !== "Смоленская область") opts.push(["Смоленская область", "В Смоленской области"]);
+      opts.push(["Другой регион", here ? "В другом регионе" : "В другом регионе России"]);
+      return opts;
+    },
   },
 ];
 
@@ -228,6 +229,7 @@ let prevStep = null;
 function takeEnter() {
   const value = enterAnim || "none";
   enterAnim = null;
+  byId("btn-reset-chat").hidden = !STEPS.some(s => isAnswered(s.key));
   navRoot().dataset.enter = value;
   return value;
 }
@@ -241,7 +243,7 @@ function loadPlanState() {
 }
 
 function savePlanState() {
-  sessionStorage.setItem(PLAN_KEY, JSON.stringify(planState));
+  try { sessionStorage.setItem(PLAN_KEY, JSON.stringify(planState)); } catch { /* Доступна память страницы. */ }
 }
 
 function isAnswered(key) {
@@ -253,7 +255,7 @@ function isSoft(key) {
 }
 
 function surveyComplete() {
-  return STEPS.every((s) => isAnswered(s.key));
+  return planState.finished || STEPS.every((s) => isAnswered(s.key));
 }
 
 function stepOptions(step) {
@@ -294,55 +296,20 @@ function goTo(nextView, { scroll = true } = {}) {
   enterAnim = nextView;
   if (nextView !== "question") prevStep = null;
   render();
-  if (scroll) window.scrollTo({ top: 0 });
+  navRoot().querySelector(".q-title")?.focus({preventScroll:true});
+  if (scroll) window.scrollTo({ top: 0, behavior:"instant" });
 }
 
 function renderIntro() {
   const started = STEPS.some((s) => isAnswered(s.key));
-  const answered = STEPS.filter((s) => isAnswered(s.key)).length;
   takeEnter();
-  navRoot().innerHTML = `
-    <div class="intro">
-      <div class="intro-hero">
-        <div class="intro-top">
-          <div>
-            <ul class="intro-facts">
-              <li>${STEPS.length} вопросов</li>
-              <li>около двух минут</li>
-              <li>без регистрации</li>
-            </ul>
-            <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
-            <p class="intro-lead">
-              ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
-            </p>
-            <div class="intro-cta">
-              <button class="btn btn-primary btn-lg btn-go" data-action="start">${started ? "Продолжить" : "Начать"}</button>
-              <p class="intro-time">Займёт около двух минут</p>
-            </div>
-          </div>
-          <figure class="photo photo-hero" data-photo="hero" aria-hidden="true"></figure>
-        </div>
-        <div class="route-hero" id="route-hero"></div>
-      </div>
-      <div class="intro-body">
-        <ul class="promise-list">
-          <li><strong>Без регистрации</strong><span>Не нужны имя, паспорт, СНИЛС и Госуслуги.</span></li>
-          <li><strong>Ответы остаются у вас</strong><span>Они хранятся только в этой вкладке и пропадут, когда вы её закроете.</span></li>
-          <li><strong>Можно не знать</strong><span>В каждом вопросе есть «Не знаю» и «Не хочу отвечать».</span></li>
-        </ul>
-        <figure class="photo photo-way" data-photo="way" aria-hidden="true"></figure>
-        <p class="intro-note">
-          Навигатор не назначает выплаты и ничего не обещает. Он объясняет, что стоит проверить и куда обратиться.
-          Решение принимают государственные органы.
-        </p>
-      </div>
-    </div>
-  `;
-  Route.hero(document.getElementById("route-hero"), STEPS.map((s) => s.short), answered);
-  Route.photos(navRoot());
+  mountHome(navRoot(), surveyComplete() ? "Открыть мой план" : started ? "Продолжить подбор" : "Подобрать поддержку");
 }
 
+let questionOrder = STEPS;
 function renderQuestion() {
+  const visible = editing ? STEPS : questionOrder;
+  const position = visible.indexOf(STEPS[currentStep]);
   const step = STEPS[currentStep];
   const value = survey[step.key];
   const soft = step.softLabels || {};
@@ -354,7 +321,7 @@ function renderQuestion() {
     answers = `
       <div class="age-grid">
         ${ages
-          .map((a) => `<button class="opt opt-age${value === a ? " selected" : ""}" data-age="${a}">${a}</button>`)
+          .map((a) => `<button class="opt opt-age${value === a ? " selected" : ""}" aria-pressed="${value===a}" data-age="${a}">${a}</button>`)
           .join("")}
       </div>
       <details class="age-other"${custom ? " open" : ""}>
@@ -369,66 +336,110 @@ function renderQuestion() {
     answers = `<div class="opt-list">${stepOptions(step)
       .map(
         ([val, label, hint]) => `
-          <button class="opt${value === val ? " selected" : ""}" data-val="${escapeHtml(val)}">
+          <button class="opt${value === val ? " selected" : ""}" aria-pressed="${value===val}" data-val="${escapeHtml(val)}"><span class="q-choice">
             <span class="opt-label">${escapeHtml(label)}</span>
-            ${hint ? `<span class="opt-hint">${escapeHtml(hint)}</span>` : ""}
+            ${hint ? `<span class="opt-hint">${escapeHtml(hint)}</span>` : ""}</span>${icon(value===val?"check":"next")}
           </button>`
       )
       .join("")}</div>`;
   }
 
-  const railPct = (i) => `${(i / (STEPS.length - 1)) * 100}%`;
   if (enterAnim === "question") enterAnim = prevStep !== null && currentStep < prevStep ? "back" : "fwd";
-  const railFrom = prevStep === null ? currentStep : prevStep;
   prevStep = currentStep;
   takeEnter();
-
   navRoot().innerHTML = `
     <div class="q-wrap">
       <div class="q-layout">
-        <div class="q-number" aria-hidden="true">${currentStep + 1}<small>${escapeHtml(step.short)}</small></div>
+        <aside class="q-aside" aria-label="Вопросы">
+          <h2>Подбор поддержки</h2>
+          <ol>${visible.map((s,i)=>{
+            const active=i===position;
+            const complete=!active&&isAnswered(s.key);
+            return `<li><button data-jump="${STEPS.indexOf(s)}" ${active?'aria-current="step" disabled':i>position&&!editing?'disabled':''}>
+              <span class="q-num">${complete?icon('check'):i+1}</span>
+              <span>${s.short}${complete?`<small>${escapeHtml(formatAnswer(s.key,survey[s.key]))}</small>`:''}</span>
+            </button></li>`;
+          }).join('')}</ol>
+          <div class="q-orbit" aria-hidden="true">
+            <img src="/static/img/glass-${({region:1,age:0,status:3,study_status:0,employment_status:2,housing_status:1,registration_region:1})[step.key]}.webp" width="160" height="160" alt="">
+          </div>
+        </aside>
         <div class="q-card">
           <div class="q-progress">
-            <div class="rail" style="--from:${railPct(railFrom)};--to:${railPct(currentStep)}">
-              <div class="rail-line"><i></i></div>
-              <div class="q-steps" role="progressbar" aria-label="Пройдено вопросов" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${currentStep}">
-                ${STEPS.map((_, i) => `<span class="${i < currentStep ? "is-done" : i === currentStep ? "is-current" : ""}">${i + 1}</span>`).join("")}
-              </div>
-            </div>
-            <div class="q-progress-text">Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
+            <button class="text-btn" data-action="back">${icon("arrow")}${editing?"К плану":"Назад"}</button>
+            <span class="q-progress-text">${editing?'Меняем ответ':`Вопрос ${position+1} из ${visible.length}`}</span>
           </div>
+          <div class="q-rail" role="progressbar" aria-label="Текущий вопрос" aria-valuemin="1" aria-valuemax="${visible.length}" aria-valuenow="${position+1}">${visible.map((s,i)=>`<i class="${i===position?'active':i<position?'filled':''}"></i>`).join('')}</div>
           <div class="q-body">
-            <h2 class="q-title">${escapeHtml(step.question)}</h2>
+            <h1 tabindex="-1" class="q-title">${escapeHtml(step.question)}</h1>
             <p class="q-why">${escapeHtml(step.why)}</p>
-            <button class="link-btn" data-action="explain" aria-expanded="${explainOpen}">${explainOpen ? "Скрыть пояснение" : "Что это значит?"}</button>
-            ${explainOpen ? `<div class="q-explain">${escapeHtml(step.explain)}</div>` : ""}
+            <button class="text-btn" data-action="explain" aria-expanded="${explainOpen}" aria-controls="question-help">${icon('info')}${explainOpen?"Скрыть пояснение":"Что это значит?"}</button>
+            <div class="q-explain" id="question-help" ${explainOpen?'':'hidden'}>${escapeHtml(step.explain)}</div>
             ${answers}
             <div class="soft-row">
-              <button class="opt opt-soft${value === "unknown" ? " selected" : ""}" data-val="unknown">${escapeHtml(soft.unknown || "Не знаю")}</button>
-              <button class="opt opt-soft${value === "skip" ? " selected" : ""}" data-val="skip">Не хочу отвечать</button>
+              <button class="btn" aria-pressed="${value==='unknown'}" data-val="unknown">${escapeHtml(soft.unknown || "Не знаю")}</button>
+              <button class="btn" aria-pressed="${value==='skip'}" data-val="skip">Не хочу отвечать</button>
             </div>
-            <div class="q-nav">
-              <button class="btn" data-action="back">${editing ? "Вернуться к плану" : "Назад"}</button>
-              ${!editing && isAnswered(step.key) ? `<button class="btn btn-primary btn-go" data-action="next">Дальше</button>` : ""}
-            </div>
-            <p class="q-privacy">Ответы хранятся только в этой вкладке браузера.</p>
+            ${!editing&&currentStep>=3?`<button class="text-btn early-plan" data-action="early">Посмотреть план сейчас ${icon('arrow')}</button>`:''}
           </div>
+          <div role="status" class="q-wait" hidden>Выбираем следующий вопрос…</div>
         </div>
       </div>
-    </div>
-  `;
+      <p class="q-privacy">${icon('shield')} Ответы остаются в этой вкладке. Можно вернуться и изменить их.</p>
+    </div>`;
 }
 
+async function nextQuestion() {
+  if(currentStep>=STEPS.length-1) return showPlan();
+  if(currentStep>=2) {
+    // Только текущий префикс диалога влияет на выбор следующего уточнения.
+    const answers = {...survey};
+    const remaining = STEPS.slice(currentStep+1);
+    remaining.forEach(s=>answers[s.key]=null);
+    const id=++revision;
+    const card=navRoot().querySelector(".q-card");
+    const waiting = setTimeout(()=> {
+      if(card?.isConnected) card.querySelector('.q-wait').hidden=false;
+    },400);
+    if(card) card.querySelector(".q-body").inert=true;
+    try {
+      const result = await requestPlan(answers,true);
+      if(id!==revision || view!=="question") return;
+      const fields=result.action_plan.relevant_questions;
+      const next = remaining.filter(s=>fields.includes(s.key));
+      remaining.filter(s=>!fields.includes(s.key)).forEach(s=>survey[s.key]=null);
+      saveSurvey();
+      if(!next.length) return showPlan();
+      questionOrder=[...questionOrder.filter(s=>STEPS.indexOf(s)<=currentStep),...next];
+      currentStep=STEPS.indexOf(next[0]);
+    } catch {
+      if(id!==revision || view!=="question") return;
+      questionOrder=STEPS;
+      currentStep++;
+    } finally {
+      clearTimeout(waiting);
+    }
+  } else {
+    questionOrder=STEPS;
+    currentStep++;
+  }
+  goTo("question");
+}
 function applyAnswer(key, value) {
   const changed = survey[key] !== value;
   const wasAnswered = isAnswered(key);
+  if(changed && wasAnswered) {
+    planState.done = {};
+    savePlanState();
+    if(key === 'age') survey.birth_month = null;
+  }
   survey[key] = value;
   saveSurvey();
   if (changed && wasAnswered) trackEvent("answer_changed");
 
   if (editing) {
     // После смены региона переспрашиваем прописку; прежний ответ остаётся, пока его не заменят.
-    if (key === "region" && changed) {
+    if (key === "region" && changed && isAnswered("registration_region")) {
       currentStep = STEPS.findIndex((s) => s.key === "registration_region");
       goTo("question");
       return;
@@ -436,15 +447,13 @@ function applyAnswer(key, value) {
     showPlan();
     return;
   }
-  if (currentStep < STEPS.length - 1) {
-    currentStep += 1;
-    goTo("question");
-  } else {
-    showPlan();
-  }
+  return nextQuestion();
 }
 
+let revision = 0;
 function showPlan() {
+  planState.finished=true;
+  savePlanState();
   editing = false;
   openStep = null;
   view = "plan";
@@ -453,10 +462,10 @@ function showPlan() {
   prevStep = null;
   navRoot().dataset.enter = "none";
   navRoot().innerHTML = `<div class="plan-loading" role="status">
-    <svg viewBox="0 0 260 60" aria-hidden="true"><path d="M8 44C60 44 60 16 110 16s50 28 100 28 30-20 42-28" pathLength="1"></path></svg>
-    Составляем план…
+    <span class="plan-spinner" aria-hidden="true"></span>
+    Составляем план… <button class="text-btn" data-home>На главную</button>
   </div>`;
-  window.scrollTo({ top: 0 });
+  window.scrollTo({ top: 0, behavior: "instant" });
   evaluateSurvey();
 }
 
@@ -466,27 +475,27 @@ function editAnswer(key) {
   goTo("question");
 }
 
-async function evaluateSurvey() {
-  const soft = (v) => (v === null || v === undefined ? null : v);
+async function requestPlan(answers, preview=false) {
   const payload = {
-    region: soft(survey.region),
-    registration_region: soft(survey.registration_region),
-    age: typeof survey.age === "number" ? survey.age : null,
-    status: soft(survey.status),
-    study_status: soft(survey.study_status),
-    employment_status: soft(survey.employment_status),
-    housing_status: soft(survey.housing_status),
-    birth_month: typeof survey.birth_month === "number" ? survey.birth_month : null,
+    ...answers,
+    age: typeof answers.age==="number" ? answers.age : null,
+    age_response: SOFT_VALUES.includes(answers.age) ? answers.age : null
   };
+  const res = await fetch(preview ? "/api/evaluate?preview=true" : "/api/evaluate", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(payload), signal: AbortSignal.timeout(preview?4500:15000)
+  });
+  if(!res.ok) throw Error(String(res.status));
+  return res.json();
+}
+async function evaluateSurvey(preview=false) {
+  const requestId = ++revision;
   try {
-    const res = await fetch("/api/evaluate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(String(res.status));
-    lastEval = await res.json();
+    const result = await requestPlan(survey,preview);
+    if(requestId !== revision) return;
+    lastEval = result;
   } catch {
+    if(requestId !== revision) return;
     if (view === "plan") {
       navRoot().innerHTML = `
         <div class="q-wrap"><div class="q-card">
@@ -496,24 +505,21 @@ async function evaluateSurvey() {
     }
     return;
   }
-  if (view === "plan") renderPlan();
+  if (view === "plan") {
+    const initial = enterAnim === "plan";
+    const restoreMonth = document.activeElement?.id==="birth-month";
+    renderPlan();
+    if(initial) navRoot().querySelector('h1')?.focus({preventScroll:true});
+    if(restoreMonth) byId('birth-month')?.focus({preventScroll:true});
+  }
 }
 
-function renderResults() {
-  if (view === "plan") renderPlan();
-}
-
-// --- Личный план ---
 function allItems(data) {
   return [...data.matched, ...data.needs_clarification];
 }
 
 function stepDone(step) {
   return Boolean(planState.done[step.where]);
-}
-
-function firstSoftStep() {
-  return STEPS.find((s) => isSoft(s.key));
 }
 
 function stepClarify(step) {
@@ -523,8 +529,8 @@ function stepClarify(step) {
 }
 
 function phraseFor(step) {
-  const topics = step.items.map((it) => `«${it.title}»`).join(", ");
-  return `Здравствуйте. Я хочу узнать, могу ли я получить: ${topics}. Подскажите, пожалуйста, какие документы нужны и как подать заявление.`;
+  const topic = step.items[0]?.title || "Меры поддержки";
+  return `Здравствуйте! Хочу уточнить условия по теме «${topic}». Подскажите, какие документы нужны и как подать заявление?`;
 }
 
 function deadlineBadge(d) {
@@ -578,7 +584,7 @@ function renderDeadlines(plan) {
   const monthPicker =
     typeof survey.age === "number" && plan.deadlines.length
       ? `<div class="month-picker no-print">
-          <label for="birth-month">Посчитать точнее? Укажите только месяц рождения — без дня и года.</label>
+          <label for="birth-month">Уточнить срок по месяцу рождения</label>
           <select id="birth-month">
             <option value="">Не указывать</option>
             ${MONTHS.map((m, i) => `<option value="${i + 1}"${survey.birth_month === i + 1 ? " selected" : ""}>${m}</option>`).join("")}
@@ -587,8 +593,8 @@ function renderDeadlines(plan) {
       : "";
 
   return `
-    <section class="plan-block plan-deadlines" id="plan-deadlines">
-      <h3>Сроки, которые нельзя пропустить</h3>
+    <section class="plan-block plan-deadlines" tabindex="-1" id="plan-deadlines">
+      <h2>${icon("calendar")} Возраст и сроки</h2>
       ${
         limits.length
           ? `<ul class="dl-list">${groupRows(limits)}</ul>`
@@ -597,12 +603,12 @@ function renderDeadlines(plan) {
       ${monthPicker}
       ${
         starts.length
-          ? `<h4>Что стоит проверить позже</h4><ul class="dl-list">${groupRows(starts)}</ul>`
+          ? `<h3>Что стоит проверить позже</h3><ul class="dl-list">${groupRows(starts)}</ul>`
           : ""
       }
       ${
         cardNotes.length
-          ? `<details class="dl-notes"><summary>Что сказано о сроках в карточках мер (${cardNotes.length})</summary>
+          ? `<details class="dl-notes"><summary>Сроки из карточек (${cardNotes.length})</summary>
               <ul>${cardNotes
                 .map((it) => `<li><strong>${escapeHtml(it.title)}.</strong> ${escapeHtml(it.deadline_note)}</li>`)
                 .join("")}</ul></details>`
@@ -611,80 +617,77 @@ function renderDeadlines(plan) {
     </section>`;
 }
 
+function countedDocs(docs) {
+  return docs.filter(d=>planState.docs[d]).length;
+}
+
+function renderDocList(docs, steps) {
+  return `<ul class="check-list">${docs.map(doc=>{
+    const visits = steps?.filter(step=>step.documents.includes(doc)).map(step=>step.where);
+    const places=steps?.length>1&&visits.length===steps.length?"Для всех визитов":visits?.join(' · ');
+    return `<li><label><input type="checkbox" data-doc="${escapeHtml(doc)}" ${planState.docs[doc]?"checked":""}>
+      <span>${escapeHtml(doc)}${places?`<small>${escapeHtml(places)}</small>`:''}</span>
+    </label></li>`;
+  }).join('')}</ul>`;
+}
+
 function renderStep(step, idx, isFirstTodo) {
   const done = stepDone(step);
   const open = openStep === idx || (openStep === null && isFirstTodo);
   const clarify = stepClarify(step);
-  const regNotes = [...new Set(step.items.map((it) => it.registration_note).filter(Boolean))];
+  const regNotes = [...new Set(step.items.map(it => it.registration_note).filter(Boolean))];
+  const items = allItems(lastEval);
+  const category = items.find(it=>it.measure.id===step.items[0]?.measure_id)?.measure.category;
+  const glass = Math.max(0,topics.findIndex(([title])=>title===category));
   return `
-    <li class="step${done ? " step-done" : ""}${open ? " step-open" : ""}${isFirstTodo ? " step-first" : ""}" style="--i:${idx}">
-      <div class="step-head">
-        <span class="step-num">${idx + 1}</span>
-        <button class="step-toggle" data-toggle-step="${idx}" aria-expanded="${open}">
-          ${isFirstTodo ? '<span class="step-flag">Сделайте первым</span>' : ""}
+    <li class="step${done ? " step-done" : ""}${open ? " step-open" : ""}${isFirstTodo ? " step-first" : ""}">
+      <button class="step-toggle" data-toggle-step="${idx}" aria-controls="step-${idx}" aria-expanded="${open}">
+        <span class="step-num" aria-hidden="true">${done?icon('check'):idx+1}</span>
+        <span>
+          <span class="step-flag">${isFirstTodo?"С этого можно начать":done?"Визит завершён":`Шаг ${idx+1}`}</span>
           <span class="step-where">${escapeHtml(step.where)}</span>
-          <span class="step-meta">
-            ${step.items.length} ${pluralRu(step.items.length, "мера", "меры", "мер")},
-            ${step.needs_clarification ? "сначала уточните условия" : "по ответам подходит"}
-          </span>
-        </button>
-      </div>
-      <div class="step-body">
+          <span class="step-meta">${step.items.length} ${pluralRu(step.items.length, "мера", "меры", "мер")} · ${step.needs_clarification?"Уточните условия":"Совпадение по ответам"}</span>
+        </span>
+        <img src="/static/img/glass-${glass}.webp" width="96" height="96" alt="">
+        ${icon('down')}
+      </button>
+      <div class="step-body" id="step-${idx}">
+        <p>${escapeHtml(step.first_action)}</p>
+        <button class="btn btn-primary prepare no-print" data-visit="${idx}">${icon("chat")} Подготовиться к визиту</button>
+        ${step.documents.length ? `<div class="step-section">
+          <h3>Возьмите с собой <span data-doc-count="${idx}">${countedDocs(step.documents)} из ${step.documents.length}</span></h3>
+          ${renderDocList(step.documents)}
+        </div>` : ""}
         <div class="step-section">
-          <div class="step-label">С чего начать</div>
-          <p>${escapeHtml(step.first_action)}</p>
+          <h3>Меры поддержки</h3>
+          <ul class="ask-list">${step.items.map(it=>{
+            const match=it.match_level==='matched';
+            const item=items.find(x=>x.measure.id===it.measure_id);
+            const reason=match?item?.reasons.at(-1):item?.missing_or_clarify[0];
+            const url=item?.measure.instruction_url||item?.measure.official_source.url;
+            return `<li>
+              <button class="link-btn" data-open-card="${escapeHtml(it.measure_id)}">${escapeHtml(it.title)} ${icon('next')}</button>
+              <span class="badge ${match?"badge-match":"badge-clarify"}">${match?"По ответам подходит":"Нужно уточнить"}</span>
+              <small class="measure-reason">${escapeHtml(reason)}</small>
+              <small class="print-only">${escapeHtml(url)}</small>
+            </li>`;
+          }).join("")}</ul>
         </div>
-        <div class="step-section">
-          <div class="step-label">О чём спросить</div>
-          <ul class="ask-list">
-            ${step.items
-              .map(
-                (it) => `
-                <li>
-                  <button class="link-btn" data-open-card="${escapeHtml(it.measure_id)}">${escapeHtml(it.title)}</button>
-                  <span class="badge ${it.match_level === "matched" ? "badge-match" : "badge-clarify"}">${it.match_level === "matched" ? "подходит по ответам" : "нужно уточнить"}</span>
-                </li>`
-              )
-              .join("")}
-          </ul>
-        </div>
-        ${
-          step.documents.length
-            ? `<div class="step-section">
-                <div class="step-label">Возьмите с собой</div>
-                <ul class="check-list">
-                  ${step.documents
-                    .map(
-                      (d) => `
-                      <li><label><input type="checkbox" data-doc="${escapeHtml(d)}"${planState.docs[d] ? " checked" : ""} /> <span>${escapeHtml(d)}</span></label></li>`
-                    )
-                    .join("")}
-                </ul>
-              </div>`
-            : ""
-        }
-        ${
-          clarify.length || regNotes.length
-            ? `<div class="step-section">
-                <div class="step-label">Уточните на месте</div>
-                <ul>${[...regNotes, ...clarify].map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>
-              </div>`
-            : ""
-        }
-        <div class="step-section">
-          <div class="step-label">Что можно сказать</div>
-          <p class="phrase">${escapeHtml(phraseFor(step))}</p>
-        </div>
-        <label class="done-toggle no-print"><input type="checkbox" data-done="${idx}"${done ? " checked" : ""} /> <span>Я здесь уже был(а)</span></label>
+        ${clarify.length || regNotes.length ? `<div class="step-section">
+          <h3>Уточните на месте</h3>
+          <ul>${[...regNotes, ...clarify].map(c=>`<li>${escapeHtml(c)}</li>`).join("")}</ul>
+        </div>` : ""}
+        <p class="print-only">Что можно сказать. ${escapeHtml(phraseFor(step))}</p>
+        <label class="done-toggle no-print"><input type="checkbox" data-done="${idx}"${done ? " checked" : ""}> <span>Визит завершён</span></label>
       </div>
     </li>`;
 }
 
 function renderAnswers() {
   return `
-    <section class="plan-block plan-answers no-print" id="plan-answers">
-      <h3>Ваши ответы</h3>
-      <p class="muted-text">Можно изменить любой — план пересчитается.</p>
+    <section class="plan-block plan-answers no-print" id="plan-answers" tabindex="-1">
+      <h2>Ваши ответы</h2>
+      <p class="muted-text">Измените ответ для нового расчёта. Отметки о визитах сбросятся.</p>
       <ul class="answer-list">
         ${STEPS.map(
           (s) => `
@@ -706,7 +709,7 @@ function renderPlan() {
   const total = data.matched.length + data.needs_clarification.length;
   const doneCount = steps.filter(stepDone).length;
   const firstTodo = steps.findIndex((s) => !stepDone(s));
-  const softStep = firstSoftStep();
+  const softStep = STEPS.find(s => s.key===plan.next_best_field);
   const today = new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 
   let notices = "";
@@ -714,8 +717,8 @@ function renderPlan() {
     notices += `<div class="alert alert-info no-print">Этот план открыт по ссылке. Ответы взяты из самой ссылки и на сервере не хранятся.</div>`;
   }
   (data.contradictions || []).forEach((c) => {
-    notices += `<div class="alert alert-danger"><strong>Ответы не сходятся.</strong> ${escapeHtml(c)}
-      <div class="no-print"><button class="link-btn" data-edit="study_status">Изменить ответ про учёбу</button> или <button class="link-btn" data-edit="employment_status">про работу</button></div></div>`;
+    notices += `<div class="alert alert-danger"><strong>Стоит уточнить.</strong> ${escapeHtml(c)}
+      <div class="no-print">${c.includes("аренд") ? '<button class="link-btn" data-edit="age">Изменить возраст</button> или <button class="link-btn" data-edit="housing_status">ответ о жилье</button>' : '<button class="link-btn" data-edit="study_status">Изменить ответ про учёбу</button> или <button class="link-btn" data-edit="employment_status">про работу</button>'}</div></div>`;
   });
   if (data.region_notice) {
     notices += `<div class="alert ${data.supported_region ? "alert-info" : "alert-warn"}">${escapeHtml(data.region_notice)}</div>`;
@@ -723,13 +726,13 @@ function renderPlan() {
   if (data.age_pilot_notice) notices += `<div class="alert alert-info">${escapeHtml(data.age_pilot_notice)}</div>`;
   if (data.legal_basis_notice) notices += `<div class="alert alert-info">${escapeHtml(data.legal_basis_notice)}</div>`;
   if (data.legal_hold_notice) notices += `<div class="alert alert-info">${escapeHtml(data.legal_hold_notice)}</div>`;
-  if (data.fallback_guidance) notices += `<div class="alert alert-warn">${escapeHtml(data.fallback_guidance)}</div>`;
+  if (data.fallback_guidance) notices += `<div class="alert alert-warn">${escapeHtml(data.fallback_guidance)} <a href="https://www.gosuslugi.ru/" rel="noopener noreferrer" target="_blank">Открыть Госуслуги ↗</a></div>`;
 
   const refine =
     softStep && (plan.next_best_question || data.needs_clarification.length)
       ? `<div class="refine no-print">
           <div>
-            <strong>План можно сделать точнее.</strong>
+            <strong>Уточните один ответ${plan.next_best_count?' для '+plan.next_best_count+' '+pluralRu(plan.next_best_count,'меры','мер','мер'):''}.</strong>
             На вопрос «${escapeHtml(softStep.question)}» пока нет ответа.
             ${softStep.key === "status" ? "Если не знаете статус — спросите в органе опеки по месту жительства." : ""}
           </div>
@@ -737,41 +740,48 @@ function renderPlan() {
         </div>`
       : "";
 
-  const summary = total
-    ? `${steps.length} ${pluralRu(steps.length, "место", "места", "мест")}, куда стоит обратиться${
-        data.matched.length
-          ? `. ${data.matched.length} ${pluralRu(data.matched.length, "мера подходит", "меры подходят", "мер подходят")} по ответам`
-          : ""
-      }${
-        data.needs_clarification.length ? `. ${data.needs_clarification.length} нужно уточнить` : ""
-      }.`
-    : "По вашим ответам подходящих мер в базе не нашлось.";
+  const docs = [...new Set(steps.flatMap(s=>s.documents))];
+  const matched=data.matched.length;
+  const clarify=data.needs_clarification.length;
+  const summary = total ? [
+    `${steps.length} ${pluralRu(steps.length,"место","места","мест")} для обращения.`,
+    matched?`${matched} ${pluralRu(matched, "мера подходит", "меры подходят", "мер подходят")} по ответам.`:"",
+    clarify?`Для ${clarify} ${pluralRu(clarify, "меры", "мер", "мер")} нужно уточнить условия.`:"",
+  ].filter(Boolean).join(" ") : "По вашим ответам подходящих мер в базе не нашлось.";
 
   const nearest = plan.deadlines.find((d) => d.kind === "age_limit");
   const nearestHtml = nearest
     ? `<button class="next-deadline next-deadline-${nearest.urgency} no-print" data-action="goto-deadlines">
-        <span class="next-deadline-when">${escapeHtml(deadlineBadge(nearest))}</span>
-        <span class="next-deadline-what">Ближайший срок: ${escapeHtml(nearest.title)}</span>
+        <span class="next-deadline-when">${icon("clock")} <span>${escapeHtml(deadlineBadge(nearest))}</span></span>
+        <span class="next-deadline-what">Возрастной ориентир · ${escapeHtml(nearest.title)}${nearest.needs_clarification?" · Уточните условия":""}</span>
       </button>`
     : "";
 
+  byId("matches-list").innerHTML=allItems(data).map(item=>`
+    <button class="catalog-row" data-result="${escapeHtml(item.measure.id)}">
+      <span><span class="badge ${item.match_level==='matched'?'badge-match':'badge-clarify'}">${item.match_level==='matched'?'Совпало по ответам':'Нужно уточнить'}</span>
+      <strong>${escapeHtml(item.measure.title)}</strong><small>${escapeHtml(item.missing_or_clarify[0] || item.reasons.at(-1))}</small></span>${icon("next")}
+    </button>`).join("");
   const a = data.audit;
   takeEnter();
   navRoot().innerHTML = `
     <div class="plan">
       <div class="plan-head">
         <div class="print-only print-title">Навигатор мер поддержки · фонд «Дети наши» · ${escapeHtml(today)}</div>
-        <h1>Ваш план</h1>
-        <p class="plan-summary">${escapeHtml(summary)}</p>
-        ${
-          total
-            ? `<div class="plan-actions no-print">
-                <button class="btn btn-primary" data-action="print">Распечатать или сохранить PDF</button>
-                <button class="btn" data-action="share-open">Показать наставнику</button>
-              </div>
+        <div class="plan-lead"><div>
+          <h1 tabindex="-1">Ваш план</h1>
+          <p class="plan-summary">${escapeHtml(summary)}</p>
+        </div>
+        <div class="plan-actions no-print">
+          <button class="btn" data-action="answers">Изменить ответы</button>
+          ${total?`<button class="btn" data-action="print">Сохранить в PDF</button>
+          <button class="btn btn-primary" data-action="share-open" aria-expanded="false" aria-controls="share-box">Показать наставнику ${icon("arrow")}</button>`:''}
+        </div></div>
+        ${allItems(data).some(i=>i.measure.is_demo)?'<p class="demo-warning">Демо · Карточки ждут проверки экспертом фонда. Назначение не гарантировано.</p>':''}
+        ${total?`
               <div class="share-box no-print" id="share-box" hidden>
                 <p><strong>Как показать план человеку, которому вы доверяете</strong></p>
-                <p class="muted-text">На сервер ничего не отправляется. В ссылке и файле — только ответы на ${STEPS.length} вопросов и сам план, без имени и документов.</p>
+                <p class="muted-text">Внимание! В ссылке видны все ваши ответы, включая статус. Любой, кто получит ссылку, сможет увидеть их. При открытии сайт заново запросит подбор. В файле будет план без отдельного списка ответов.</p>
                 <div class="share-actions">
                   <button class="btn btn-sm" data-action="copy-link">Скопировать ссылку на план</button>
                   <button class="btn btn-sm" data-action="download">Скачать план файлом</button>
@@ -784,23 +794,26 @@ function renderPlan() {
         }
         ${notices}
         ${refine}
-        ${nearestHtml}
       </div>
-
+      <div class="plan-toolbar no-print">
+        ${total?`<button class="text-btn" data-dialog="matches">Все меры плана (${total})</button>`:'<button class="text-btn" data-catalog>Смотреть все меры</button>'}
+        ${docs.length?`<button class="text-btn" data-pack>Все документы <span data-doc-count="all">${countedDocs(docs)} из ${docs.length}</span></button>`:''}
+        <button class="text-btn" data-compare>Что изменится, если… ${icon("arrow")}</button>
+      </div>
       <div class="plan-main">
-        ${
-          steps.length
-            ? `<div class="plan-progress no-print">
-                <span>Сделано ${doneCount} из ${steps.length}</span>
-                <div class="progress"><div class="progress-fill" style="width:${Math.round((doneCount / steps.length) * 100)}%"></div></div>
-              </div>
-              <ol class="step-list">${steps.map((s, i) => renderStep(s, i, i === firstTodo)).join("")}</ol>`
-            : ""
-        }
+        ${steps.length?`<div class="plan-progress" tabindex="-1">
+          <h2>${doneCount===steps.length?"Все визиты завершены":"Куда обратиться"}</h2>
+          <span>Готово ${doneCount} из ${steps.length}</span>
+          <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r="17"/>
+            <circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${100*doneCount/steps.length} 100"/>
+          </svg>
+        </div>
+        <ol class="step-list">${steps.map((s, i) => renderStep(s, i, i === firstTodo)).join("")}</ol>`:""}
         <div class="finish">
-          <figure class="photo photo-finish" data-photo="finish" aria-hidden="true"></figure>
+          ${icon("info")}
           <div>
-            <div class="finish-title">${steps.length ? "Дальше — по шагам, в своём темпе" : "Что важно знать"}</div>
+            <div class="finish-title">Что важно знать</div>
             <p class="plan-disclaimer">${escapeHtml(data.disclaimer)}</p>
           </div>
         </div>
@@ -814,7 +827,7 @@ function renderPlan() {
         <details class="audit-box no-print">
           <summary>Как составлен план</summary>
           <div>
-            План собран по заранее записанным правилам, без нейросети. Дата проверки актуальности карточек: <strong>${escapeHtml(a.evaluation_date)}</strong>.
+            План собран по заранее записанным правилам, без нейросети. Дата расчёта плана: <strong>${escapeHtml(a.evaluation_date)}</strong>.
           </div>
           <div class="audit-grid">
             <div class="stat-tile"><div class="stat-num">${a.total_in_db}</div><div class="stat-label">Всего в базе</div></div>
@@ -827,13 +840,14 @@ function renderPlan() {
       </div>
 
       <aside class="plan-side">
+        ${nearestHtml}
         ${total || plan.deadlines.length ? renderDeadlines(plan) : ""}
         ${renderAnswers()}
-        <button class="link-btn no-print" id="btn-glossary-plan" data-action="glossary">Словарь: что значат слова из плана</button>
+        <button class="link-btn no-print" id="btn-glossary-plan" data-action="glossary">Словарь терминов</button>
       </aside>
     </div>
   `;
-  Route.photos(navRoot());
+
 }
 
 function shareLink() {
@@ -857,9 +871,12 @@ function readSharedSurvey() {
     Object.keys(DEFAULT_SURVEY).forEach((k) => {
       const v = raw[k];
       if (k === "age" || k === "birth_month") {
-        if (Number.isInteger(v) && v >= 0 && v <= 120) clean[k] = v;
+        if (Number.isInteger(v) && (k==="age" ? v>=14 && v<=99 : v>=1 && v<=12)) clean[k] = v;
         else if (k === "age" && SOFT_VALUES.includes(v)) clean[k] = v;
-      } else if (typeof v === "string" && v.length <= 80) clean[k] = v;
+      } else if (typeof v === "string") {
+        const allowed = LABELS[k] ? Object.keys(LABELS[k]) : [...STEPS[0].options.map(([code])=>code),...SOFT_VALUES];
+        if(allowed.includes(v)) clean[k]=v;
+      }
     });
     return clean;
   } catch {
@@ -872,13 +889,14 @@ function planToText(data) {
   const lines = [];
   lines.push("МОЙ ПЛАН: МЕРЫ ПОДДЕРЖКИ");
   lines.push(`Составлен ${new Date().toLocaleDateString("ru-RU")} в навигаторе фонда «Дети наши».`);
+  if(allItems(data).some(i=>i.measure.is_demo)) lines.push("Учебный пример. Экспертной проверки пока нет.");
   lines.push(data.disclaimer, "");
   (data.contradictions || []).forEach((c) => lines.push(`ВНИМАНИЕ: ${c}`, ""));
   if (data.region_notice) lines.push(data.region_notice, "");
   const limits = plan.deadlines.filter((d) => d.kind === "age_limit");
   const starts = plan.deadlines.filter((d) => d.kind === "age_start");
   if (limits.length) {
-    lines.push("СРОКИ, КОТОРЫЕ НЕЛЬЗЯ ПРОПУСТИТЬ");
+    lines.push("ВОЗРАСТНЫЕ ОРИЕНТИРЫ");
     limits.forEach((d) => lines.push(`- ${d.title}. ${d.text}`));
     lines.push("");
   }
@@ -888,6 +906,9 @@ function planToText(data) {
     lines.push("О чём спросить:");
     s.items.forEach((it) => {
       lines.push(`  - ${it.title} (${it.match_level === "matched" ? "подходит по ответам" : "нужно уточнить"})`);
+      const m = allItems(data).find(x=>x.measure.id===it.measure_id)?.measure;
+      if(m) lines.push("    Источник: " + m.official_source.url);
+      if(m?.instruction_url) lines.push("    Материалы ведомства: " + m.instruction_url);
       if (it.deadline_note) lines.push(`    Сроки: ${it.deadline_note}`);
     });
     [...new Set(s.items.map((it) => it.registration_note).filter(Boolean))].forEach((n) => lines.push(`Важно: ${n}`));
@@ -907,8 +928,6 @@ function planToText(data) {
     starts.forEach((d) => lines.push(`- ${d.title}. ${d.text}`));
     lines.push("");
   }
-  lines.push("ОТВЕТЫ, ПО КОТОРЫМ СОСТАВЛЕН ПЛАН");
-  STEPS.forEach((s) => lines.push(`- ${s.short}: ${formatAnswer(s.key, survey[s.key])}`));
   return lines.join("\n");
 }
 
@@ -947,11 +966,13 @@ function downloadPlan() {
 }
 
 function resetSurvey() {
+  revision++;
   survey = { ...DEFAULT_SURVEY };
   planState = { done: {}, docs: {} };
-  sessionStorage.removeItem(SESSION_KEY);
-  sessionStorage.removeItem(PLAN_KEY);
+  ["matches-list","detail-header","detail-body","visit-body","compare-body"].forEach(id=>byId(id).replaceChildren());
+  try { sessionStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(PLAN_KEY); } catch { /* Хранилище отключено. */ }
   if (location.hash) history.replaceState(null, "", location.pathname);
+  questionOrder=STEPS;
   currentStep = 0;
   editing = false;
   sharedNotice = false;
@@ -964,6 +985,11 @@ navRoot().addEventListener("click", (e) => {
   if (!el) return;
   const step = STEPS[currentStep];
 
+  if (el.dataset.jump !== undefined) {
+    revision++;
+    currentStep=Number(el.dataset.jump);
+    return goTo("question");
+  }
   if (el.dataset.val !== undefined) return applyAnswer(step.key, el.dataset.val);
   if (el.dataset.age !== undefined) return applyAnswer("age", Number(el.dataset.age));
   if (el.dataset.edit) return editAnswer(el.dataset.edit);
@@ -976,37 +1002,52 @@ navRoot().addEventListener("click", (e) => {
     const idx = Number(el.dataset.toggleStep);
     const isOpen = el.getAttribute("aria-expanded") === "true";
     openStep = isOpen ? -1 : idx;
-    enterAnim = "toggle";
-    return renderPlan();
+    navRoot().querySelectorAll('[data-toggle-step]').forEach(button=>{
+      const active=button===el&&!isOpen;
+      button.setAttribute("aria-expanded", String(active));
+      button.closest(".step").classList.toggle("step-open",active);
+    });
+    if (el.getBoundingClientRect().top < 80 || !isOpen) el.scrollIntoView({block:"start"});
+    return;
   }
 
   switch (el.dataset.action) {
+    case "early":
+
+      return showPlan();
     case "start":
+      if(surveyComplete()) return showPlan();
+      questionOrder=STEPS;
       currentStep = Math.max(0, STEPS.findIndex((s) => !isAnswered(s.key)));
       return goTo("question");
     case "explain":
       explainOpen = !explainOpen;
-      return renderQuestion();
+      byId("question-help").hidden=!explainOpen;
+      el.setAttribute("aria-expanded", String(explainOpen));
+      el.innerHTML=icon("info")+(explainOpen?"Скрыть пояснение":"Что это значит?");
+      return;
     case "back":
+      revision++;
       if (editing) return showPlan();
       if (currentStep === 0) return goTo("intro");
-      currentStep -= 1;
+      currentStep = STEPS.indexOf(questionOrder[questionOrder.indexOf(STEPS[currentStep])-1]);
       return goTo("question");
-    case "next":
-      if (currentStep < STEPS.length - 1) {
-        currentStep += 1;
-        return goTo("question");
-      }
-      return showPlan();
     case "age-submit": {
-      const v = parseInt(document.getElementById("age-input").value, 10);
-      if (Number.isNaN(v) || v < 14 || v > 99) return document.getElementById("age-input").focus();
+      const input = byId("age-input");
+      input.required = true;
+      if (!input.reportValidity()) return;
+      const v = input.valueAsNumber;
       return applyAnswer("age", v);
     }
     case "retry":
       return showPlan();
+    case "answers":
+      byId('plan-answers').scrollIntoView();
+      byId('plan-answers').querySelector('button').focus({preventScroll:true});
+      return;
     case "goto-deadlines":
-      document.getElementById("plan-deadlines").scrollIntoView({ block: "start" });
+      byId("plan-deadlines").scrollIntoView({ block: "start" });
+      byId("plan-deadlines").focus({preventScroll:true});
       break;
     case "print":
       trackEvent("plan_printed");
@@ -1014,6 +1055,7 @@ navRoot().addEventListener("click", (e) => {
     case "share-open": {
       const box = document.getElementById("share-box");
       box.hidden = !box.hidden;
+      el.setAttribute("aria-expanded",String(!box.hidden));
       if (!box.hidden) document.getElementById("share-link").value = shareLink();
       return;
     }
@@ -1037,15 +1079,9 @@ navRoot().addEventListener("change", (e) => {
   if (el.id === "birth-month") {
     survey.birth_month = el.value ? Number(el.value) : null;
     saveSurvey();
-    evaluateSurvey();
+    evaluateSurvey(true);
   } else if (el.dataset.doc !== undefined) {
-    planState.docs[el.dataset.doc] = el.checked;
-    savePlanState();
-    navRoot()
-      .querySelectorAll("input[data-doc]")
-      .forEach((box) => {
-        if (box.dataset.doc === el.dataset.doc) box.checked = el.checked;
-      });
+    markDocument(el.dataset.doc,el.checked);
   } else if (el.dataset.done !== undefined) {
     const step = lastEval.action_plan.steps[Number(el.dataset.done)];
     planState.done[step.where] = el.checked;
@@ -1053,6 +1089,9 @@ navRoot().addEventListener("change", (e) => {
     if (el.checked) trackEvent("plan_step_done");
     openStep = null;
     renderPlan();
+    const next = navRoot().querySelector(".step-open .step-toggle, .step-first .step-toggle") || navRoot().querySelector(".plan-progress");
+    next.scrollIntoView({block:"center"});
+    next.focus({preventScroll:true});
   }
 });
 
@@ -1101,7 +1140,26 @@ function renderLegalBasis(item) {
   </section>`;
 }
 
-function openCardModal(item) {
+function catalogConditions(measure) {
+  const rules = measure.rules;
+  const rows = [];
+  if(measure.scope === "regional") {
+    rows.push([measure.requires_registration_region ? "Регистрация" : "Регион",measure.regions.join(", ")]);
+  }
+  if(rules.age_min != null) rows.push(["Возраст от",rules.age_min]);
+  if(rules.age_max != null && rules.age_max<99) {
+    rows.push(["Возраст до",rules.age_max + (rules.retained_after_age_max ? " · Уточните, может ли поддержка сохраниться позже" : "")]);
+  }
+  for(const [field,key,title] of ruleChoices) {
+    if(rules[field]?.length) rows.push([title,rules[field].map(val=>formatAnswer(key,val)).join(" или ")]);
+  }
+  return rows.length ? `<details class="detail-block">
+    <summary>Какие условия учитывает подбор</summary>
+    ${rows.map(([title,text])=>`<p><b>${escapeHtml(title)}</b> · ${escapeHtml(text)}</p>`).join("")}
+  </details>` : "";
+}
+
+function openCardModal(item, fromCatalog=false) {
   const m = item.measure;
   trackEvent("card_viewed", m.id);
 
@@ -1109,7 +1167,7 @@ function openCardModal(item) {
     <div>
       <div class="measure-top">
         <span class="badge ${item.match_level === "matched" ? "badge-match" : "badge-clarify"}">
-          ${item.match_level === "matched" ? "Подходит по введённым ответам" : "Требует уточнения"}
+          ${fromCatalog ? "Из каталога" : item.match_level === "matched" ? "Условия анкеты совпали" : "Требует уточнения"}
         </span>
         <span class="badge badge-cat">${escapeHtml(m.category)}</span>
         ${m.is_demo ? '<span class="badge badge-demo">Учебная демо-карточка</span>' : ""}
@@ -1121,10 +1179,17 @@ function openCardModal(item) {
   document.getElementById("detail-body").innerHTML = `
     ${
       m.is_demo
-        ? '<div class="alert alert-warn">Это демонстрационная карточка для прототипа: перед реальным пилотом она проходит проверку эксперта фонда «Дети наши».</div>'
+        ? '<div class="alert alert-warn">Учебный пример. Эксперт фонда ещё не проверял эту карточку.</div>'
         : ""
     }
     <p class="detail-lead">${escapeHtml(m.short_description)}</p>
+    <div class="detail-block">
+      <h4>Куда обратиться</h4>
+      <p>${escapeHtml(m.where_to_apply||m.how_to_apply[0])}</p>
+      ${m.instruction_url?`<a class="btn btn-primary prepare" id="instruction" href="${escapeHtml(m.instruction_url)}" target="_blank" rel="noopener noreferrer">Материалы ведомства ↗</a>`:""}
+    </div>
+    ${fromCatalog?catalogConditions(m):""}
+    ${!fromCatalog && item.reasons.length?`<div class="detail-block"><h4>Почему показываем эту меру</h4><ul>${item.reasons.map(r=>`<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`:''}
 
     <div class="detail-block">
       <h4>Размер выплаты или принцип расчёта</h4>
@@ -1132,10 +1197,10 @@ function openCardModal(item) {
     </div>
 
     ${
-      item.missing_or_clarify.length || m.clarifying_questions.length
+      (!fromCatalog && item.missing_or_clarify.length) || m.clarifying_questions.length
         ? `<div class="detail-block">
             <h4>Что нужно уточнить</h4>
-            <ul>${[...item.missing_or_clarify, ...m.clarifying_questions]
+            <ul>${[...(fromCatalog?[]:item.missing_or_clarify), ...m.clarifying_questions]
               .map((q) => `<li>${escapeHtml(q)}</li>`)
               .join("")}</ul>
           </div>`
@@ -1157,7 +1222,7 @@ function openCardModal(item) {
     </div>
 
     <div class="detail-block">
-      <h4>Простой план действий (следующий шаг)</h4>
+      <h4>Как обратиться</h4>
       <ol>${m.how_to_apply.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
     </div>
 
@@ -1173,12 +1238,12 @@ function openCardModal(item) {
       <a class="btn btn-primary" href="${escapeHtml(m.official_source.url)}" target="_blank" rel="noopener noreferrer" id="btn-official-link">
         Открыть официальный источник
       </a>
-      <button class="btn" id="btn-toggle-error-form">Сообщить о неточности</button>
+      <button class="btn" id="btn-toggle-error-form" aria-expanded="false" aria-controls="error-report-box">Сообщить о неточности</button>
     </div>
 
     <div id="error-report-box" class="error-box" style="display:none">
       <div class="form-field">
-        <label>Что не так? (без личных данных)</label>
+        <label for="err-reason">Что не так? (без личных данных)</label>
         <select id="err-reason">
           <option value="outdated_info">Устаревшая информация / сумма</option>
           <option value="broken_link">Не открывается ссылка</option>
@@ -1187,10 +1252,6 @@ function openCardModal(item) {
           <option value="other">Другое</option>
         </select>
       </div>
-      <div class="form-field">
-        <label>Короткий комментарий (не пишите ФИО и контакты)</label>
-        <input type="text" id="err-comment" placeholder="Например: изменился порядок подачи" />
-      </div>
       <button class="btn btn-sm btn-primary" id="btn-send-error">Отправить редактору</button>
       <span id="err-status" class="share-status" role="status"></span>
     </div>
@@ -1198,12 +1259,14 @@ function openCardModal(item) {
     <div class="meta-footer">
       <span><strong>Источник:</strong> ${escapeHtml(m.official_source.title)}</span>
       <span><strong>Данные собраны:</strong> ${escapeHtml(m.data_collected_at)}</span>
-      <span><strong>Проверено экспертом:</strong> ${escapeHtml(m.verified_at || "не проверено")}</span>
+      <span><strong>${m.is_demo?"Дата сверки командой":"Проверено экспертом"}:</strong> ${escapeHtml(m.verified_at || "не проверено")}</span>
       <span><strong>Следующая проверка:</strong> ${escapeHtml(m.next_review_at || "—")}</span>
       <span><strong>Редактор:</strong> ${escapeHtml(m.editor)} (v${m.version})</span>
     </div>
   `;
 
+  byId("instruction")?.addEventListener("click",()=>trackEvent("instruction_clicked",m.id));
+  byId("detail-body").querySelectorAll(".legal-basis a").forEach(a=>a.addEventListener("click",()=>trackEvent("instruction_clicked",m.id)));
   document.getElementById("btn-official-link").addEventListener("click", () => {
     trackEvent("instruction_clicked", m.id);
   });
@@ -1211,17 +1274,25 @@ function openCardModal(item) {
   document.getElementById("btn-toggle-error-form").addEventListener("click", () => {
     const el = document.getElementById("error-report-box");
     el.style.display = el.style.display === "none" ? "block" : "none";
+    byId("btn-toggle-error-form").setAttribute("aria-expanded",String(el.style.display === "block"));
+    if(el.style.display === "block") byId("err-reason").focus();
   });
 
   document.getElementById("btn-send-error").addEventListener("click", async () => {
     const reason = document.getElementById("err-reason").value;
-    const comment = document.getElementById("err-comment").value;
-    await fetch("/api/feedback/error", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ card_id: m.id, reason, comment }),
-    });
-    document.getElementById("err-status").textContent = "Спасибо! Сообщение передано редактору.";
+    const button = byId("btn-send-error"), status = byId("err-status");
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/feedback/error", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({card_id:m.id,reason})
+      });
+      if(!response.ok) throw Error();
+      status.textContent = "Спасибо! Сообщение передано редактору.";
+    } catch {
+      status.textContent = "Не удалось передать сообщение. Попробуйте ещё раз.";
+      button.disabled = false;
+    }
   });
 
   document.getElementById("modal-detail").classList.add("open");
@@ -1229,6 +1300,8 @@ function openCardModal(item) {
 
 // --- Demo Presets ---
 function applyPreset(data) {
+  closeDialogs();
+  selectTab("chat");
   survey = { ...DEFAULT_SURVEY, ...data };
   planState = { done: {}, docs: {} };
   saveSurvey();
@@ -1284,35 +1357,58 @@ Object.entries(PRESETS).forEach(([id, data]) => {
 document.getElementById("btn-reset-chat").addEventListener("click", resetSurvey);
 
 // --- Editor Cabinet ---
+let staffRole = "";
+let staffHidden = new Set();
+const staffStatuses = {draft: "Черновик", archived: "Снята", published: "Опубликована"};
+function staffDate(raw) {
+  return raw ? raw.slice(0,10).split("-").reverse().join(".") : "—";
+}
 async function editorFetch(url, options = {}) {
   const headers = { ...(options.headers || {}), "X-Editor-Token": editorPin };
-  return fetch(url, { ...options, headers });
+  try {
+    return await fetch(url, { ...options, headers });
+  } catch {
+    return Response.json({detail:"Нет связи с сервером. Проверьте подключение и повторите попытку."}, {status:503});
+  }
 }
 
 document.getElementById("btn-editor-login").addEventListener("click", async () => {
   editorPin = document.getElementById("editor-pin-input").value.trim();
+  const button = byId("btn-editor-login");
+  button.disabled = true;
+  button.textContent = "Проверяем доступ…";
   const res = await editorFetch("/api/editor/measures");
+  button.disabled = false;
+  button.innerHTML = "Войти в кабинет " + icon("arrow");
   const errEl = document.getElementById("editor-login-error");
-  if (!res.ok) {
-    errEl.textContent = "Неверный PIN редактора.";
+  if (!res?.ok) {
+    errEl.textContent = res.status >= 500 ? "Не удалось связаться с сервером." : res.status===429 ? "Слишком много попыток. Попробуйте позже." : "Проверьте токен доступа.";
     errEl.style.display = "block";
     editorPin = "";
     return;
   }
   errEl.style.display = "none";
+  byId("editor-pin-input").value="";
   document.getElementById("editor-lock").style.display = "none";
   document.getElementById("editor-workspace").style.display = "block";
   const data = await res.json();
   editorItems = data.items;
+  await loadReviewQueue();
   renderEditorTable();
-  loadReviewQueue();
 });
 
 async function loadReviewQueue() {
-  const res = await editorFetch("/api/editor/review-queue");
-  if (!res.ok) return;
+  const [res, profile] = await Promise.all([editorFetch("/api/editor/review-queue"), editorFetch("/api/editor/me")]);
+  if (!res.ok || !profile.ok) {
+    byId("legal-sync-status").textContent = "Не удалось обновить очередь. Перейдите в кабинет ещё раз.";
+    return;
+  }
   const data = await res.json();
-  const me = await (await editorFetch("/api/editor/me")).json();
+  const me = await profile.json();
+  staffHidden = new Set(data.items.filter(item => item.hidden_from_users).map(item => item.id));
+  staffRole = me.role;
+  const reviewer = staffRole !== "editor";
+  byId("btn-reset-db").hidden = !demoMode || staffRole !== "admin";
   const roleName = { editor: "редактор", reviewer: "проверяющий (юрист)", admin: "администратор" }[me.role];
   const sync = data.legal_sync;
   const syncText = {
@@ -1321,39 +1417,45 @@ async function loadReviewQueue() {
     never_synced: "сверка ещё не запускалась",
     not_required: "нет карточек с привязкой к законам",
   }[sync.status];
-  document.getElementById("legal-sync-status").textContent = `Вы вошли как ${me.name} — ${roleName}. ${syncText}`;
+  byId("staff-identity").textContent = me.name.toLowerCase() === roleName ? me.name : `${me.name}, ${roleName}`;
+  byId("legal-sync-status").textContent = syncText.charAt(0).toUpperCase()+syncText.slice(1);
+  byId("queue-count").textContent = data.items.length + data.open_reports.length;
   const el = document.getElementById("review-queue");
   const reportsHtml = data.open_reports.length
-    ? `<div style="margin-top:10px"><strong>Сообщения пользователей о неточностях</strong>${data.open_reports
+    ? `<div class="queue-reports"><strong>Сообщения пользователей о неточностях</strong>${data.open_reports
         .map(
           (r) => `<div class="test-row"><div>${escapeHtml(r.card_id)} — ${escapeHtml(r.reason)}${r.comment ? `: ${escapeHtml(r.comment)}` : ""} <button class="btn btn-sm" data-resolve-report="${r.id}">Разобрано</button></div></div>`
         )
         .join("")}</div>`
     : "";
   if (!data.items.length) {
-    el.innerHTML = "Очередь пуста: все карточки актуальны." + reportsHtml;
+    el.innerHTML = "Нет карточек, требующих проверки." + reportsHtml;
     return;
   }
   el.innerHTML = reportsHtml + data.items
     .map(
       (i) => `
       <div class="test-row"><div>
-        <strong>${escapeHtml(i.title)}</strong>${i.hidden_from_users ? ' <span class="badge badge-danger">скрыта от пользователей</span>' : ""}
+        <strong>${escapeHtml(i.title)}</strong>${i.hidden_from_users ? ' <span class="badge badge-danger">Скрыта</span>' : ""}
         ${i.reasons.map((r) => `<div>— ${escapeHtml(r.text)}</div>`).join("")}
-        ${i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm" data-legal-diff="${escapeHtml(i.id)}">Что изменилось</button> <button class="btn btn-sm btn-primary" data-legal-ack="${escapeHtml(i.id)}" data-version="${i.version}">Проверено, карточка верна</button><div data-diff-for="${escapeHtml(i.id)}"></div>` : ""}
-        ${i.reasons.some((r) => r.code === "awaiting_approval" || r.code === "needs_expert") && !i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm btn-primary" data-approve="${escapeHtml(i.id)}" data-version="${i.version}" data-publish="${i.reasons.some((r) => r.code === "awaiting_approval")}">Подтвердить по первоисточнику${i.reasons.some((r) => r.code === "awaiting_approval") ? " и опубликовать" : ""}</button>` : ""}
-      </div></div>`
+        ${i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm" data-legal-diff="${escapeHtml(i.id)}">Что изменилось</button> ${reviewer ? `<button class="btn btn-sm btn-primary" data-legal-ack="${escapeHtml(i.id)}" data-version="${i.version}">Проверено, карточка верна</button>` : ""}<div data-diff-for="${escapeHtml(i.id)}"></div>` : ""}
+        ${reviewer && i.reasons.some((r) => r.code === "awaiting_approval" || r.code === "needs_expert") && !i.reasons.some((r) => r.code === "law_changed") ? `<button class="btn btn-sm btn-primary" data-approve="${escapeHtml(i.id)}" data-version="${i.version}" data-publish="${i.reasons.some((r) => r.code === "awaiting_approval")}">Подтвердить по первоисточнику${i.reasons.some((r) => r.code === "awaiting_approval") ? " и опубликовать" : ""}</button>` : ""}
+      </div>
+      <button class="btn btn-sm" data-review-edit="${escapeHtml(i.id)}">Проверить</button></div>`
     )
     .join("");
 }
 
 document.getElementById("review-queue").addEventListener("click", async (e) => {
+  const edit = e.target.closest("[data-review-edit]");
+  if (edit) return handleEditorAction("edit", edit.dataset.reviewEdit);
   const diffBtn = e.target.closest("[data-legal-diff]");
   const ackBtn = e.target.closest("[data-legal-ack]");
   if (diffBtn) {
     const id = diffBtn.dataset.legalDiff;
     const res = await editorFetch(`/api/editor/measures/${id}/legal-diff`);
     const data = await res.json();
+    if (!res.ok) return alert(data.detail || "Не удалось загрузить изменения");
     document.querySelector(`[data-diff-for="${id}"]`).innerHTML = data.refs
       .filter((r) => r.changed)
       .map(
@@ -1371,6 +1473,7 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
   }
   const approveBtn = e.target.closest("[data-approve]");
   if (approveBtn) {
+    if(!confirm("Вы проверили условия, документы и ссылки по первоисточнику и подтверждаете эту версию?")) return;
     const res = await editorFetch(`/api/editor/measures/${approveBtn.dataset.approve}/approve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1378,7 +1481,6 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
     });
     if (!res.ok) alert((await res.json()).detail);
     await loadEditorMeasures();
-    await loadReviewQueue();
   }
   if (ackBtn) {
     const res = await editorFetch(`/api/editor/measures/${ackBtn.dataset.legalAck}/legal-ack`, {
@@ -1388,7 +1490,6 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
     });
     if (!res.ok) alert((await res.json()).detail);
     await loadEditorMeasures();
-    await loadReviewQueue();
   }
 });
 
@@ -1399,6 +1500,7 @@ document.getElementById("btn-legal-sync").addEventListener("click", async (e) =>
   const data = await res.json();
   e.target.disabled = false;
   e.target.textContent = "Сверить с законами";
+  if (!res.ok) return alert(data.detail || "Не удалось сверить данные.");
   const errors = Object.keys(data.errors || {});
   alert(
     errors.length
@@ -1406,7 +1508,6 @@ document.getElementById("btn-legal-sync").addEventListener("click", async (e) =>
       : `Сверка завершена. Снято с показа карточек: ${data.held.length}.`
   );
   await loadEditorMeasures();
-  await loadReviewQueue();
 });
 
 async function loadEditorMeasures() {
@@ -1414,51 +1515,87 @@ async function loadEditorMeasures() {
   if (res.ok) {
     const data = await res.json();
     editorItems = data.items;
+    await loadReviewQueue();
     renderEditorTable();
+  } else {
+    byId("editor-count").textContent = "Не удалось обновить карточки. Проверьте подключение.";
   }
 }
+
+document.querySelector(".queue-open").onclick = e => {
+  const panel = byId("review-queue");
+  panel.hidden = !panel.hidden;
+  e.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
+};
+byId("editor-search").oninput = renderEditorTable;
+byId("editor-clear").onclick = () => {
+  editorFilter = "all";
+  byId("editor-search").value = "";
+  byId("editor-search").focus();
+  renderEditorTable();
+};
 
 document.getElementById("editor-filters").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-filter]");
   if (!btn) return;
   editorFilter = btn.dataset.filter;
-  document.querySelectorAll("#editor-filters button").forEach((b) => b.classList.remove("btn-primary"));
-  btn.classList.add("btn-primary");
   renderEditorTable();
 });
 
 function renderEditorTable() {
-  const tbody = document.getElementById("editor-tbody");
-  const filtered = editorItems.filter((m) => {
-    if (editorFilter === "all") return true;
-    if (editorFilter === "expired") return m.is_expired && m.status === "published";
-    return m.status === editorFilter;
+  const tbody = byId("editor-tbody");
+  const normalize = value => value.toLowerCase().replaceAll("ё", "е");
+  const query = normalize(byId("editor-search").value.trim()).split(/\s+/);
+  const searched = editorItems.filter(item => {
+    const text = normalize([item.title, item.category, item.id, item.editor, ...item.regions,
+      item.scope === "federal" ? "Вся Россия" : "", formatLegalRefs(item.legal_refs)].join(" "));
+    return query.every(word => text.includes(word));
   });
+  const statusOf = item => {
+    if (item.status !== "published") return item.status;
+    if (item.is_expired) return "expired";
+    if (item.needs_approval || item.legal_state !== "ok" || staffHidden.has(item.id)) return "held";
+    return "published";
+  };
+  const matches = (item, status) => status === "all" || statusOf(item) === status;
+  for (const button of byId("editor-filters").children) {
+    const status = button.dataset.filter;
+    button.setAttribute("aria-pressed", String(status === editorFilter));
+    const count = searched.filter(m => matches(m, status)).length;
+    button.querySelector("span").textContent = count;
+    if (status === "held") button.hidden = !count && editorFilter !== status;
+  }
+  const filtered = searched.filter(m => matches(m, editorFilter));
+  byId("editor-count").textContent = `Показано ${filtered.length} из ${editorItems.length}`;
+  byId("editor-empty").hidden = filtered.length !== 0;
 
   tbody.innerHTML = filtered
     .map((m) => {
       let statusBadge = `<span class="badge badge-match">Опубликовано</span>`;
       if (m.status === "draft") statusBadge = `<span class="badge badge-demo">Черновик</span>`;
       if (m.status === "archived") statusBadge = `<span class="badge badge-demo">Снято</span>`;
+      if (statusOf(m) === "held") statusBadge = '<span class="badge badge-clarify">Скрыта до проверки</span>';
       if (m.status === "published" && m.is_expired)
         statusBadge = `<span class="badge badge-danger">Просрочена (скрыта)</span>`;
 
       return `
         <tr>
           <td>
+            <div class="staff-category">${escapeHtml(m.category)}</div>
             <strong>${escapeHtml(m.title)}</strong>
-            <div class="cell-sub">${escapeHtml(m.id)}, ${escapeHtml(m.category)}, v${m.version}</div>
+            <div class="cell-sub">${escapeHtml(m.id)} / версия ${m.version}</div>
           </td>
-          <td data-label="Регион">${m.scope === "federal" ? "Вся РФ" : escapeHtml(m.regions.join(", "))}</td>
+          <td data-label="Регион">${m.scope === "federal" ? "Вся Россия" : escapeHtml(m.regions.join(", "))}</td>
           <td>
             ${statusBadge}
             <div class="cell-sub">
-              Проверено: ${escapeHtml(m.verified_at || "—")}<br/>
-              След. проверка: ${escapeHtml(m.next_review_at || "—")}
+              ${m.is_demo?"Демопроверка":"Проверено"} ${staffDate(m.verified_at)}<br/>
+              Следующая ${staffDate(m.next_review_at)}
             </div>
           </td>
           <td>
-            <div class="chips">
+            <div class="staff-tools">
+              <button class="btn btn-sm" data-act="edit" data-id="${escapeHtml(m.id)}">Править</button>
               ${
                 m.status !== "published"
                   ? `<button class="btn btn-sm btn-success" data-act="publish" data-id="${escapeHtml(m.id)}">Опубликовать</button>`
@@ -1466,10 +1603,9 @@ function renderEditorTable() {
               }
               ${
                 m.is_expired
-                  ? `<button class="btn btn-sm btn-primary" data-act="renew" data-id="${escapeHtml(m.id)}">Продлить проверку</button>`
+                  ? `<button class="btn btn-sm btn-primary" data-act="renew" data-id="${escapeHtml(m.id)}">Продлить</button>`
                   : ""
               }
-              <button class="btn btn-sm" data-act="edit" data-id="${escapeHtml(m.id)}">Править</button>
               <button class="btn btn-sm" data-act="history" data-id="${escapeHtml(m.id)}">Версии</button>
             </div>
           </td>
@@ -1491,7 +1627,7 @@ async function handleEditorAction(action, id) {
     const res = await editorFetch(`/api/editor/measures/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: action === "publish" ? "published" : "archived" }),
+      body: JSON.stringify({ expected_version:item.version, status: action === "publish" ? "published" : "archived" }),
     });
     if (!res.ok) {
       const err = await res.json();
@@ -1499,24 +1635,13 @@ async function handleEditorAction(action, id) {
       return;
     }
     await loadEditorMeasures();
-    if (lastEval) evaluateSurvey();
+    if (lastEval) evaluateSurvey(true);
     return;
   }
 
   if (action === "renew") {
-    const res = await editorFetch(`/api/editor/measures/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        verified_at: new Date().toISOString().slice(0, 10),
-        next_review_at: "2027-06-10",
-        status: "published",
-      }),
-    });
-    if (res.ok) {
-      await loadEditorMeasures();
-      if (lastEval) evaluateSurvey();
-    }
+    openEditorForm("edit",item);
+    requestAnimationFrame(() => byId("ef-next-review").focus());
     return;
   }
 
@@ -1528,38 +1653,52 @@ async function handleEditorAction(action, id) {
   if (action === "history") {
     const res = await editorFetch(`/api/editor/measures/${id}/history`);
     const data = await res.json();
-    document.getElementById("history-title").textContent = `История версий: ${item.title}`;
+    if (!res.ok) return alert(data.detail || "История пока недоступна.");
+    byId("history-title").textContent = item.title;
     document.getElementById("history-body").innerHTML = data.history
       .slice()
       .reverse()
       .map(
-        (h) => `
+        (h, index, list) => `
           <div class="test-row">
             <div>
-              <strong>v${h.version}</strong> — ${escapeHtml(h.note)}
-              <div class="cell-sub">${escapeHtml(h.editor)} • ${escapeHtml(h.saved_at.slice(0, 19).replace("T", " "))} • статус: ${escapeHtml(h.snapshot.status)}</div>
+              <strong>Версия ${h.version}</strong> ${escapeHtml(h.note)}
+              <div>${escapeHtml(h.snapshot.title)} / ${staffStatuses[h.snapshot.status]}</div>
+              ${staffChanges(h.snapshot, list[index+1]?.snapshot)}
+              <div class="cell-sub">${escapeHtml(h.editor)}, ${staffDate(h.saved_at)} в ${escapeHtml(h.saved_at.slice(11,16))}</div>
             </div>
-            <button class="btn btn-sm" data-rollback="${h.version}">Откатить</button>
+            ${h.version === item.version ? '<span class="badge badge-match">Текущая</span>' :
+              staffRole === "editor" ? "" : `<button class="btn btn-sm" data-rollback="${h.version}">Вернуть</button>`}
           </div>
         `
       )
       .join("");
     document.querySelectorAll("[data-rollback]").forEach((b) => {
       b.addEventListener("click", async () => {
-        await editorFetch(`/api/editor/measures/${id}/rollback/${b.dataset.rollback}`, { method: "POST" });
+        const restored=await editorFetch(`/api/editor/measures/${id}/rollback/${b.dataset.rollback}`, { method: "POST" });
+        if (!restored.ok) return alert((await restored.json()).detail);
         document.getElementById("modal-history").classList.remove("open");
         await loadEditorMeasures();
-        if (lastEval) evaluateSurvey();
+        if (lastEval) evaluateSurvey(true);
       });
     });
     document.getElementById("modal-history").classList.add("open");
   }
 }
 
+function staffChanges(snapshot, before) {
+  if (!before) return "";
+  const fields = {title:"Название", status:"Статус", category:"Категория", regions:"Регионы", rules:"Условия",
+    amount_or_calc:"Расчёт", legal_refs:"Закон", next_review_at:"Срок проверки", where_to_apply:"Ведомство",
+    documents:"Документы", how_to_apply:"Порядок обращения", short_description:"Описание", official_source:"Источник"};
+  const changes = Object.keys(fields).filter(key => JSON.stringify(snapshot[key]) !== JSON.stringify(before[key]));
+  return changes.length ? `<div class="staff-diff">${changes.map(key => `<span>${fields[key]}</span>`).join("")}</div>` : "";
+}
+
 function openEditorForm(mode, item = null) {
   document.getElementById("ef-mode").value = mode;
   document.getElementById("editor-form-title").textContent =
-    mode === "create" ? "Новая карточка меры" : `Редактирование: ${item.id}`;
+    mode === "create" ? "Новая карточка меры" : `Правка карточки / ${item.id}`;
   document.getElementById("ef-id").value = item ? item.id : "";
   document.getElementById("ef-id").disabled = mode === "edit";
   document.getElementById("ef-category").value = item ? item.category : "Учёба";
@@ -1572,10 +1711,11 @@ function openEditorForm(mode, item = null) {
   document.getElementById("ef-source-url").value = item ? item.official_source.url : "https://";
   const refsField = document.getElementById("ef-legal-refs");
   refsField.value = refsField.dataset.initial = formatLegalRefs(item ? item.legal_refs : []);
-  document.getElementById("ef-verified").value = item ? item.verified_at || "" : new Date().toISOString().slice(0, 10);
-  document.getElementById("ef-next-review").value = item ? item.next_review_at || "" : "2027-06-01";
-  document.getElementById("ef-editor").value = item ? item.editor : "Эксперт фонда";
+  document.getElementById("ef-verified").value = item ? item.verified_at || "" : demoMode ? localDate(new Date()) : "";
+  document.getElementById("ef-next-review").value = item ? item.next_review_at || "" : "";
+  document.getElementById("ef-editor").value = item ? item.editor : "";
   document.getElementById("ef-status").value = item ? item.status : "draft";
+  editorFields(item);
   document.getElementById("ef-error").style.display = "none";
   document.getElementById("modal-editor-form").classList.add("open");
 }
@@ -1583,9 +1723,11 @@ function openEditorForm(mode, item = null) {
 document.getElementById("btn-new-card").addEventListener("click", () => openEditorForm("create"));
 
 document.getElementById("btn-reset-db").addEventListener("click", async () => {
-  await editorFetch("/api/editor/reset", { method: "POST" });
+  if (!confirm("Заменить все изменения в демобазе исходными карточками?")) return;
+  const res = await editorFetch("/api/editor/reset", { method: "POST" });
+  if(!res.ok) return alert("Не удалось восстановить демобазу.");
   await loadEditorMeasures();
-  if (lastEval) evaluateSurvey();
+  if (lastEval) evaluateSurvey(true);
 });
 
 document.getElementById("editor-form").addEventListener("submit", async (e) => {
@@ -1599,6 +1741,7 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
     .filter(Boolean);
 
   const body = {
+    ...readEditorFields(),
     title: document.getElementById("ef-title").value.trim(),
     category: document.getElementById("ef-category").value,
     scope: document.getElementById("ef-scope").value,
@@ -1622,6 +1765,10 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
     body.legal_refs = parseLegalRefs(refsField.value);
   }
 
+  const save = byId("editor-form").querySelector('button[type=submit]');
+  if (save.disabled) return;
+  save.disabled = true;
+  save.textContent = "Сохраняем…";
   let res;
   if (mode === "create") {
     res = await editorFetch("/api/editor/measures", {
@@ -1630,14 +1777,6 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
       body: JSON.stringify({
         id,
         ...body,
-        requires_registration_region: false,
-        target_groups: ["orphan", "left_without_parental_care", "grad_orphan"],
-        rules: { age_min: 18, age_max: 23, statuses: ["orphan", "left_without_parental_care", "grad_orphan"] },
-        exceptions: [],
-        clarifying_questions: [],
-        documents: ["Паспорт", "Документ, подтверждающий статус"],
-        how_to_apply: ["Уточните порядок подачи в МФЦ или соцзащите по месту обращения."],
-        data_collected_at: new Date().toISOString().slice(0, 10),
         is_demo: true,
       }),
     });
@@ -1649,30 +1788,41 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
     });
   }
 
+  save.disabled = false;
+  save.textContent = "Сохранить";
   const errEl = document.getElementById("ef-error");
   if (!res.ok) {
     const err = await res.json();
-    errEl.textContent = err.detail || "Ошибка сохранения";
+    errEl.textContent = Array.isArray(err.detail) ? err.detail.map(d=>d.msg).join(" · ") : err.detail || "Ошибка сохранения";
     errEl.style.display = "block";
+    errEl.focus();
     return;
+  }
+  if (mode === "create") {
+    editorFilter = "all";
+    byId("editor-search").value = "";
   }
   document.getElementById("modal-editor-form").classList.remove("open");
   await loadEditorMeasures();
-  if (lastEval) evaluateSurvey();
+  if (lastEval) evaluateSurvey(true);
 });
 
 // --- Analytics & Tests ---
 async function loadAnalytics() {
-  const res = await fetch("/api/analytics/summary");
+  const res = await fetch("/api/analytics/summary").catch(()=>null);
+  if (!res?.ok) {
+    byId("privacy-guarantee").textContent = "Не удалось получить сводку. Обновите данные.";
+    return;
+  }
   const data = await res.json();
   document.getElementById("privacy-guarantee").textContent = data.privacy_guarantee;
 
   const counterNames = {
-    session_started: "Открытий бота",
+    session_started: "Открытий навигатора",
     survey_completed: "Расчётов анкеты",
     card_viewed: "Просмотров карточек",
     instruction_clicked: "Переходов к источнику",
-    unsupported_region: "Регионов вне пилота",
+    unsupported_region: "Запросов вне пилота",
     no_result: "Без результата",
     error_reported: "Сообщений об ошибке",
   };
@@ -1681,8 +1831,7 @@ async function loadAnalytics() {
     .map(
       ([k, label]) => `
         <div class="stat-tile">
-          <div class="stat-num">${data.counters[k] || 0}</div>
-          <div class="stat-label">${label}</div>
+          <dt>${label}</dt><dd>${Number(data.counters[k] || 0).toLocaleString("ru-RU")}</dd>
         </div>
       `
     )
@@ -1692,11 +1841,21 @@ async function loadAnalytics() {
 document.getElementById("btn-refresh-analytics").addEventListener("click", loadAnalytics);
 
 document.getElementById("btn-run-tests").addEventListener("click", async () => {
-  const res = await fetch("/api/tests/run");
+  const btn = byId("btn-run-tests");
+  btn.disabled = true;
+  btn.textContent = "Проверяем…";
+  const res = await fetch("/api/tests/run").catch(()=>null);
+  btn.disabled = false;
+  btn.textContent = "Запустить снова";
+  if (!res?.ok) {
+    byId("tests-summary").textContent = "Не удалось запустить тесты. Повторите попытку.";
+    byId("tests-list").replaceChildren();
+    return;
+  }
   const data = await res.json();
   document.getElementById("tests-summary").innerHTML = `
     <div class="alert ${data.all_passed ? "alert-info" : "alert-danger"}">
-      <strong>Пройдено: ${data.passed} из ${data.total}</strong> (${data.all_passed ? "все эталонные сценарии совпали" : "есть ошибки"})
+      <strong>Пройдено ${data.passed} из ${data.total}</strong> (${data.all_passed ? "все эталонные сценарии совпали" : "есть ошибки"})
     </div>
   `;
   document.getElementById("tests-list").innerHTML = data.results
@@ -1707,7 +1866,7 @@ document.getElementById("btn-run-tests").addEventListener("click", async () => {
             <strong>${escapeHtml(r.code)}: ${escapeHtml(r.name)}</strong>
             <div class="cell-sub">${escapeHtml(r.detail)}</div>
           </div>
-          <span class="badge ${r.passed ? "badge-match" : "badge-danger"}">${r.passed ? "PASS" : "FAIL"}</span>
+          <span class="badge ${r.passed ? "badge-match" : "badge-danger"}">${r.passed ? "Пройден" : "Ошибка"}</span>
         </div>
       `
     )
@@ -1723,6 +1882,8 @@ trackEvent("session_started");
 const sharedSurvey = readSharedSurvey();
 if (sharedSurvey) {
   survey = sharedSurvey;
+  planState = {done:{},docs:{},finished:true};
+  savePlanState();
   saveSurvey();
   sharedNotice = true;
   // Убираем ответы из адреса: иначе перезагрузка сотрёт правки, сделанные после открытия ссылки
