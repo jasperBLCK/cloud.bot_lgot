@@ -25,21 +25,30 @@ CLAUSES = {
     ("fed-free-legal-aid", "324-FZ", "20"): "1",
 }
 
-measures = sa.table("measures", sa.column("id", sa.String), sa.column("payload", sa.JSON))
+measures = sa.table("measures", sa.column("id", sa.String), sa.column("version", sa.Integer),
+                    sa.column("payload", sa.JSON))
 
 
 def _rewrite(change) -> None:
     conn = op.get_bind()
-    ids = sorted({card_id for card_id, _, _ in CLAUSES})
-    for card_id, payload in conn.execute(sa.select(measures.c.id, measures.c.payload).where(measures.c.id.in_(ids))):
-        refs = [dict(r) for r in payload.get("legal_refs", [])]
-        changed = False
-        for ref in refs:
-            clause = CLAUSES.get((card_id, ref.get("act_id"), ref.get("article")))
-            changed = change(ref, clause) or changed
-        if changed:
-            conn.execute(sa.update(measures).where(measures.c.id == card_id)
-                         .values(payload={**payload, "legal_refs": refs}))
+    for card_id in sorted({card_id for card_id, _, _ in CLAUSES}):
+        for _ in range(5):  # карточку могли править, пока шла миграция: перечитываем и повторяем
+            row = conn.execute(sa.select(measures.c.version, measures.c.payload)
+                               .where(measures.c.id == card_id)).first()
+            if not row:
+                break
+            refs = [dict(r) for r in row.payload.get("legal_refs", [])]
+            changed = False
+            for ref in refs:
+                clause = CLAUSES.get((card_id, ref.get("act_id"), ref.get("article")))
+                changed = change(ref, clause) or changed
+            if not changed:
+                break
+            done = conn.execute(sa.update(measures)
+                                .where(measures.c.id == card_id, measures.c.version == row.version)
+                                .values(payload={**row.payload, "legal_refs": refs}))
+            if done.rowcount == 1:
+                break
 
 
 def upgrade() -> None:
