@@ -127,6 +127,8 @@ class SurveyInput(BaseModel):
     study_status: Optional[str] = None
     employment_status: Optional[str] = None
     housing_status: Optional[str] = None
+    # Необязательно: только месяц рождения (без дня и года) — чтобы точнее посчитать срок до возрастной границы.
+    birth_month: Optional[int] = Field(default=None, ge=1, le=12)
 
 
 class EvaluatedMeasure(BaseModel):
@@ -144,18 +146,49 @@ class ExcludedMeasure(BaseModel):
     reason: str
 
 
+class PlanStepItem(BaseModel):
+    """Одна мера внутри визита: что по ней сделать и что сказано в карточке о сроках."""
+
+    measure_id: str
+    title: str
+    match_level: Literal["matched", "needs_clarification"]
+    actions: list[str] = Field(default_factory=list)
+    clarify: list[str] = Field(default_factory=list)
+    deadline_note: Optional[str] = None
+    registration_note: Optional[str] = None
+
+
 class PlanStep(BaseModel):
     where: str
     measures: list[str]
     documents: list[str]
     first_action: str
     needs_clarification: bool = False
+    items: list[PlanStepItem] = Field(default_factory=list)
+
+
+class PlanDeadline(BaseModel):
+    """Срок, который следует из возрастного правила карточки (age_min / age_max), а не из догадок."""
+
+    measure_id: str
+    title: str
+    where: Optional[str] = None
+    kind: Literal["age_limit", "age_start"]
+    boundary_age: int
+    urgency: Literal["now", "soon", "later"]
+    months_min: int
+    months_max: int
+    exact: bool = False
+    retained: bool = False
+    needs_clarification: bool = False
+    text: str
 
 
 class ActionPlan(BaseModel):
     steps: list[PlanStep] = Field(default_factory=list)
     documents_checklist: list[str] = Field(default_factory=list)
     next_best_question: Optional[str] = None
+    deadlines: list[PlanDeadline] = Field(default_factory=list)
 
 
 class AuditTrace(BaseModel):
@@ -196,6 +229,11 @@ class AnalyticsEventInput(BaseModel):
         "no_result",
         "unsupported_region",
         "error_reported",
+        "plan_printed",
+        "plan_saved",
+        "plan_shared",
+        "plan_step_done",
+        "answer_changed",
     ]
     card_id: Optional[str] = Field(default=None, max_length=120)
 

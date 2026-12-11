@@ -187,7 +187,7 @@ def test_migration_adds_clauses_to_cards_seeded_before_upgrade(tmp_path):
 
     url = f"sqlite:///{tmp_path / 'old.db'}"
     old = create_engine(url)
-    db.metadata.create_all(old, tables=[t for t in db.metadata.sorted_tables if t.name != "staff"])
+    db.metadata.create_all(old, tables=[t for t in db.metadata.sorted_tables if t.name not in ("staff", "demand_counters")])
     with old.begin() as conn:
         for card in SEED:
             payload = card.model_dump()

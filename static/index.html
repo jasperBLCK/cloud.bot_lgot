@@ -3,86 +3,71 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Навигатор мер поддержки — Фонд «Дети наши» (MVP)</title>
+  <title>Навигатор мер поддержки — фонд «Дети наши»</title>
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#0d5bd7" />
+  <meta name="theme-color" content="#ffffff" />
+  <link rel="stylesheet" href="/static/ui.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-mark">ДН</div>
-        <div>
-          <div class="brand-title">Навигатор мер поддержки</div>
-          <div class="brand-sub">Прототип для фонда «Дети наши» • Веб-чат (PWA) • Пилот: Смоленская обл.</div>
-        </div>
+        <div class="brand-title">Навигатор поддержки</div>
+        <div class="brand-sub">фонд «Дети наши», пилот в Смоленской области</div>
       </div>
       <nav class="nav-tabs" aria-label="Разделы">
-        <button class="nav-tab active" data-tab="chat">1. Чат-навигатор</button>
-        <button class="nav-tab" data-tab="editor">2. Кабинет редактора</button>
-        <button class="nav-tab" data-tab="analytics">3. Аналитика, тесты и Cloud.ru</button>
+        <button class="nav-tab active" data-tab="chat">Навигатор</button>
+        <button class="nav-tab" data-tab="editor">Кабинет</button>
+        <button class="nav-tab" data-tab="analytics">Аналитика</button>
       </nav>
     </div>
   </header>
 
   <main class="container">
-    <!-- TAB 1: CHAT NAVIGATOR -->
+    <!-- Навигатор -->
     <section id="tab-chat" class="tab-panel active">
-      <div class="demo-bar">
-        <span class="demo-bar-label">Демо-профили (1 клик):</span>
-        <button class="btn btn-sm" id="preset-artem">Артём, 19 • Смоленск • очник</button>
-        <button class="btn btn-sm" id="preset-maria">Мария, 21 • прописка Смоленск, живёт в Москве • «не знаю»</button>
-        <button class="btn btn-sm" id="preset-daniil">Даниил, 20 • Новосибирск (нет в пилоте)</button>
-        <button class="btn btn-sm" id="preset-conflict">Кейс противоречия (очник + безработный)</button>
-        <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить анкету</button>
+      <div class="demo-bar" aria-label="Примеры для показа">
+        <span class="demo-bar-label">Примеры:</span>
+        <button class="btn btn-sm" id="preset-artem" title="19 лет, Смоленская область, учится очно">Артём, 19, студент</button>
+        <button class="btn btn-sm" id="preset-maria" title="21 год, прописка в Смоленской области, живёт в Москве, статус «не знаю»">Мария, 21, не знает статус</button>
+        <button class="btn btn-sm" id="preset-daniil" title="20 лет, Новосибирская область — региона нет в пилоте">Даниил, 20, другой регион</button>
+        <button class="btn btn-sm" id="preset-conflict" title="Учится очно и ищет работу как безработный">Противоречие в ответах</button>
+        <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить</button>
       </div>
 
-      <div class="chat-layout">
-        <div class="card chat-card">
-          <div class="chat-messages" id="chat-messages"></div>
-          <div class="step-box" id="step-box"></div>
-        </div>
-
-        <div class="card" id="results-panel">
-          <div class="section-heading" style="margin-top:0">
-            <span>Подобранные меры поддержки</span>
-            <button class="btn btn-sm" id="btn-glossary">Словарь терминов</button>
-          </div>
-          <div id="results-content">
-            <div class="alert alert-neutral">
-              Ответьте на несколько коротких вопросов слева — или нажмите один из демо-профилей выше, чтобы сразу увидеть работу Rule Engine.
-            </div>
-          </div>
-        </div>
-      </div>
+      <div id="nav-root"></div>
     </section>
 
-    <!-- TAB 2: EDITOR CABINET -->
+    <!-- Кабинет редактора -->
     <section id="tab-editor" class="tab-panel">
-      <div class="card" id="editor-lock">
-        <h3 style="margin-top:0">Кабинет редактора фонда «Дети наши»</h3>
-        <p style="font-size:14px;color:var(--muted)">
-          Доступ ограничен уполномоченными сотрудниками фонда. Редактор может создавать, исправлять, публиковать,
-          снимать карточки с публикации и откатывать версии без участия разработчиков.
+      <div class="lock" id="editor-lock">
+        <h1>Кабинет редактора</h1>
+        <p>
+          Доступ только у уполномоченных сотрудников фонда. Редактор создаёт, исправляет, публикует и снимает
+          карточки, откатывает версии — без участия разработчиков.
         </p>
         <div class="age-row">
-          <input type="password" id="editor-pin-input" placeholder="PIN редактора" value="detinashi2026" />
+          <input type="password" id="editor-pin-input" placeholder="PIN редактора" aria-label="PIN редактора" value="detinashi2026" />
           <button class="btn btn-primary" id="btn-editor-login">Войти в кабинет</button>
         </div>
-        <div style="font-size:12px;color:var(--muted)">
+        <div class="lock-hint">
           Демо-PIN: <code>detinashi2026</code> (в продакшене — SSO / RBAC без хранения секретов в коде).
         </div>
-        <div id="editor-login-error" class="alert alert-danger" style="display:none;margin-top:10px"></div>
+        <div id="editor-login-error" class="alert alert-danger" style="display:none;margin-top:12px"></div>
       </div>
 
       <div id="editor-workspace" style="display:none">
+        <div class="page-head">
+          <h1>Кабинет редактора</h1>
+          <p>Карточки мер, их проверка и версии.</p>
+        </div>
         <div class="card">
           <div class="editor-toolbar">
-            <div><strong>Требуют внимания</strong> <span id="legal-sync-status" style="font-size:12px;color:var(--muted)"></span></div>
+            <div><strong>Требуют внимания</strong> <span id="legal-sync-status" class="lock-hint"></span></div>
             <button class="btn btn-sm btn-primary" id="btn-legal-sync">Сверить с законами</button>
           </div>
-          <div id="review-queue" style="font-size:13px">Загрузка…</div>
+          <div id="review-queue">Загрузка…</div>
         </div>
         <div class="card">
           <div class="editor-toolbar">
@@ -94,17 +79,17 @@
               <button class="btn btn-sm" data-filter="archived">Сняты</button>
             </div>
             <div class="chips">
-              <button class="btn btn-sm btn-primary" id="btn-new-card">+ Новая карточка</button>
+              <button class="btn btn-sm btn-primary" id="btn-new-card">Новая карточка</button>
               <button class="btn btn-sm" id="btn-reset-db">Сбросить к демо-базе</button>
             </div>
           </div>
-          <div style="overflow-x:auto">
-            <table class="editor-table">
+          <div class="table-wrap">
+            <table class="table editor-table">
               <thead>
                 <tr>
                   <th>Карточка</th>
                   <th>Регион</th>
-                  <th>Статус / Проверка</th>
+                  <th>Статус и проверка</th>
                   <th>Действия</th>
                 </tr>
               </thead>
@@ -115,11 +100,15 @@
       </div>
     </section>
 
-    <!-- TAB 3: ANALYTICS, TESTS & CLOUD.RU -->
+    <!-- Аналитика, тесты и архитектура -->
     <section id="tab-analytics" class="tab-panel">
+      <div class="page-head">
+        <h1>Аналитика и проверка</h1>
+        <p>Обезличенные счётчики пилота и автотесты правил подбора.</p>
+      </div>
       <div class="grid-2">
         <div class="card">
-          <div class="section-heading" style="margin-top:0">
+          <div class="section-heading">
             <span>Обезличенная аналитика пилота</span>
             <button class="btn btn-sm" id="btn-refresh-analytics">Обновить</button>
           </div>
@@ -130,11 +119,11 @@
         </div>
 
         <div class="card">
-          <div class="section-heading" style="margin-top:0">
-            <span>Автотесты Rule Engine (сценарии приёмки)</span>
+          <div class="section-heading">
+            <span>Автотесты правил подбора</span>
             <button class="btn btn-sm btn-primary" id="btn-run-tests">Запустить тесты</button>
           </div>
-          <p style="font-size:13px;color:var(--muted);margin-top:0">
+          <p class="muted-text">
             Проверка всех граничных случаев из критериев приёмки MVP: возраст, статус, неподдерживаемый регион,
             проживание ≠ регистрация, противоречия, просроченная карточка, черновик, откат версий.
           </p>
@@ -142,25 +131,24 @@
           <div id="tests-list"></div>
         </div>
       </div>
-
-      <div class="card" style="margin-top:16px">
-        <h3 style="margin-top:0">Архитектура под РФ и масштабирование на Cloud.ru Evolution</h3>
-        <div class="grid-2" style="font-size:13px">
+      <div class="card">
+        <h3 class="section-heading">Архитектура под РФ и масштабирование на Cloud.ru Evolution</h3>
+        <div class="grid-2 prose">
           <div>
-            <strong>Почему веб-чат (PWA), а не Telegram:</strong>
+            <h4>Почему веб-чат (PWA), а не Telegram</h4>
             <ul>
               <li>Ноль рисков блокировок в РФ, работает по короткой ссылке и QR на любом смартфоне.</li>
               <li>Не передаёт <code>telegram_id</code> — сессия живёт только в памяти браузера.</li>
               <li>Легко встраивается виджетом на сайт <code>detinashi.ru</code> или в VK Mini Apps без переписывания ядра.</li>
             </ul>
-            <strong>Роль ИИ (анти-галлюцинация):</strong>
+            <h4>Роль ИИ (анти-галлюцинация)</h4>
             <ul>
               <li>Подбор выполняется <strong>строго детерминированным Rule Engine</strong>.</li>
               <li>На следующем этапе возможно подключение <strong>Cloud.ru Foundation Models</strong> только как «упрощатель текста» поверх уже одобренной карточки (без права назначать выплаты).</li>
             </ul>
           </div>
           <div>
-            <strong>Деплой и масштабирование (Cloud.ru Evolution):</strong>
+            <h4>Деплой и масштабирование (Cloud.ru Evolution)</h4>
             <ul>
               <li><strong>Evolution Container Apps</strong> — автоскейлинг stateless-контейнера FastAPI от 0 до пиковых нагрузок.</li>
               <li><strong>Managed PostgreSQL</strong> (в РФ, 152-ФЗ) — карточки, правила, версии, аудит редакторов (без ПДн пользователей).</li>
@@ -179,7 +167,7 @@
     <div class="modal">
       <div class="modal-header">
         <div id="detail-header"></div>
-        <button class="modal-close" data-close="modal-detail">×</button>
+        <button class="modal-close" aria-label="Закрыть" data-close="modal-detail">×</button>
       </div>
       <div id="detail-body"></div>
     </div>
@@ -189,24 +177,24 @@
   <div class="modal-backdrop" id="modal-glossary">
     <div class="modal">
       <div class="modal-header">
-        <h3 style="margin:0">Простыми словами о терминах</h3>
-        <button class="modal-close" data-close="modal-glossary">×</button>
+        <h3>Простыми словами о терминах</h3>
+        <button class="modal-close" aria-label="Закрыть" data-close="modal-glossary">×</button>
       </div>
       <div class="detail-block">
         <h4>Лицо из числа детей-сирот</h4>
-        <p style="font-size:14px;margin:0">Человек в возрасте от 18 до 23 лет, у которого до 18 лет умерли оба или единственный родитель. Право на часть мер (например, на жильё) сохраняется и после 23 лет.</p>
+        <p>Человек в возрасте от 18 до 23 лет, у которого до 18 лет умерли оба или единственный родитель. Право на часть мер (например, на жильё) сохраняется и после 23 лет.</p>
       </div>
       <div class="detail-block">
         <h4>Оставшийся без попечения родителей</h4>
-        <p style="font-size:14px;margin:0">Человек, чьи родители были лишены/ограничены в правах, признаны недееспособными, безвестно отсутствующими и т. д. (подтверждается решением суда или справкой органа опеки).</p>
+        <p>Человек, чьи родители были лишены/ограничены в правах, признаны недееспособными, безвестно отсутствующими и т. д. (подтверждается решением суда или справкой органа опеки).</p>
       </div>
       <div class="detail-block">
         <h4>Регион проживания и регион регистрации (прописки)</h4>
-        <p style="font-size:14px;margin:0">Вы можете учиться или работать в одном городе (место проживания), а постоянная регистрация в паспорте может быть в другом (место регистрации). Часть выплат — например, очередь на жильё или Центр занятости — привязана именно к месту регистрации.</p>
+        <p>Вы можете учиться или работать в одном городе (место проживания), а постоянная регистрация в паспорте может быть в другом (место регистрации). Часть выплат — например, очередь на жильё или Центр занятости — привязана именно к месту регистрации.</p>
       </div>
       <div class="detail-block">
         <h4>Полное государственное обеспечение</h4>
-        <p style="font-size:14px;margin:0">Поддержка во время очного бюджетного обучения: бесплатное общежитие, компенсация питания, одежды и обуви, плюс социальная стипендия.</p>
+        <p>Поддержка во время очного бюджетного обучения: бесплатное общежитие, компенсация питания, одежды и обуви, плюс социальная стипендия.</p>
       </div>
     </div>
   </div>
@@ -215,8 +203,8 @@
   <div class="modal-backdrop" id="modal-editor-form">
     <div class="modal">
       <div class="modal-header">
-        <h3 style="margin:0" id="editor-form-title">Редактирование карточки</h3>
-        <button class="modal-close" data-close="modal-editor-form">×</button>
+        <h3 id="editor-form-title">Редактирование карточки</h3>
+        <button class="modal-close" aria-label="Закрыть" data-close="modal-editor-form">×</button>
       </div>
       <form id="editor-form">
         <input type="hidden" id="ef-mode" value="edit" />
@@ -271,6 +259,10 @@
             <input type="text" id="ef-source-url" required />
           </div>
         </div>
+        <div class="form-field">
+          <label for="ef-legal-refs">Привязка к закону: акт/статья/пункт через запятую. Без неё карточку нельзя опубликовать</label>
+          <input type="text" id="ef-legal-refs" placeholder="159-FZ/8/1, 565-FZ/47" />
+        </div>
         <div class="form-grid">
           <div class="form-field">
             <label>Дата экспертной проверки</label>
@@ -296,7 +288,7 @@
           </div>
         </div>
         <div id="ef-error" class="alert alert-danger" style="display:none"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <div class="form-actions">
           <button type="button" class="btn" data-close="modal-editor-form">Отмена</button>
           <button type="submit" class="btn btn-primary">Сохранить изменения</button>
         </div>
@@ -308,13 +300,14 @@
   <div class="modal-backdrop" id="modal-history">
     <div class="modal">
       <div class="modal-header">
-        <h3 style="margin:0" id="history-title">История версий</h3>
-        <button class="modal-close" data-close="modal-history">×</button>
+        <h3 id="history-title">История версий</h3>
+        <button class="modal-close" aria-label="Закрыть" data-close="modal-history">×</button>
       </div>
       <div id="history-body"></div>
     </div>
   </div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/demand.js" defer></script>
 </body>
 </html>
