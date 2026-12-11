@@ -278,34 +278,103 @@ function render() {
   else renderIntro();
 }
 
+// --- Оформление: движение и слоты под фотографии ---
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let lastStepShown = null;
+let planFresh = false;
+let picking = false;
+
+// Направление перехода между экранами опросника: вперёд — страница приходит справа, назад — слева.
+function setEnter(dir) {
+  const root = navRoot();
+  root.dataset.enter = "";
+  void root.offsetWidth; // перезапуск анимации при повторном рендере
+  root.dataset.enter = dir;
+}
+
+// Фотографии лежат в static/img/. Пока файла нет в списке photos.json, слот рисует заглушку из CSS
+// и ничего не запрашивает — без битых картинок и ошибок в консоли.
+let photosReady = [];
+const photosLoaded = fetch("/static/img/photos.json")
+  .then((r) => (r.ok ? r.json() : { ready: [] }))
+  .then((d) => {
+    photosReady = Array.isArray(d.ready) ? d.ready : [];
+    mountPhotos();
+  })
+  .catch(() => {});
+
+function mountPhotos() {
+  document.querySelectorAll("[data-photo]").forEach((slot) => {
+    const file = `${slot.dataset.photo}.jpg`;
+    if (!photosReady.includes(file) || slot.querySelector("img")) return;
+    const img = new Image();
+    img.alt = "";
+    img.decoding = "async";
+    img.onload = () => slot.classList.add("has-photo");
+    img.onerror = () => img.remove();
+    img.src = `/static/img/${file}`;
+    slot.appendChild(img);
+  });
+}
+
 function goTo(nextView, { scroll = true } = {}) {
+  const prevView = view;
   view = nextView;
   explainOpen = false;
   render();
+  if (nextView === "question") {
+    const back = prevView === "question" && lastStepShown !== null && currentStep < lastStepShown;
+    setEnter(back ? "back" : "fwd");
+    lastStepShown = currentStep;
+  } else {
+    setEnter(nextView === "intro" && prevView !== "intro" ? "back" : "fwd");
+    lastStepShown = null;
+  }
+  // Фокус идёт на заголовок нового экрана, чтобы с клавиатуры и в программе чтения было ясно, что страница сменилась
+  const heading = navRoot().querySelector("h1, h2");
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
   if (scroll) window.scrollTo({ top: 0 });
 }
 
 function renderIntro() {
   const started = STEPS.some((s) => isAnswered(s.key));
+  // Заголовок набирается по словам: на первом экране они поднимаются строка за строкой.
+  const title = "Какая поддержка вам положена и с чего начать"
+    .split(" ")
+    .map((w, i) => `<span class="w" style="--i:${i}"><span>${w}</span></span>`)
+    .join(" ");
   navRoot().innerHTML = `
     <div class="intro">
-      <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
-      <p class="intro-lead">
-        ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
-      </p>
-      <button class="btn btn-primary btn-lg" data-action="start">${started ? "Продолжить" : "Начать"}</button>
-      <p class="intro-time">Займёт около двух минут</p>
+      <div class="intro-text">
+        <h1 class="intro-title">${title}</h1>
+        <p class="intro-lead">
+          ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
+        </p>
+        <div class="intro-cta">
+          <button class="btn btn-primary btn-lg" data-action="start">${started ? "Продолжить" : "Начать"}</button>
+          <p class="intro-time">Займёт около двух минут</p>
+        </div>
+      </div>
+      <div class="intro-art" aria-hidden="true">
+        <div class="photo photo-hero" data-photo="hero"></div>
+        <div class="photo photo-hands" data-photo="hands"></div>
+      </div>
       <ul class="promise-list">
         <li><strong>Без регистрации</strong><span>Не нужны имя, паспорт, СНИЛС и Госуслуги.</span></li>
         <li><strong>Ответы остаются у вас</strong><span>Они хранятся только в этой вкладке и пропадут, когда вы её закроете.</span></li>
         <li><strong>Можно не знать</strong><span>В каждом вопросе есть «Не знаю» и «Не хочу отвечать».</span></li>
       </ul>
+      <div class="photo photo-city" data-photo="city" aria-hidden="true"></div>
       <p class="intro-note">
         Навигатор не назначает выплаты и ничего не обещает. Он объясняет, что стоит проверить и куда обратиться.
         Решение принимают государственные органы.
       </p>
     </div>
   `;
+  mountPhotos();
 }
 
 function renderQuestion() {
@@ -352,6 +421,8 @@ function renderQuestion() {
           </div>
           <div class="q-progress-text">Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
         </div>
+        <div class="q-folio" aria-hidden="true"><span class="q-folio-num">${currentStep + 1}</span><span class="q-folio-of">из ${STEPS.length}</span></div>
+        <div class="q-body">
         <h2 class="q-title">${escapeHtml(step.question)}</h2>
         <p class="q-why">${escapeHtml(step.why)}</p>
         <button class="link-btn" data-action="explain" aria-expanded="${explainOpen}">${explainOpen ? "Скрыть пояснение" : "Что это значит?"}</button>
@@ -364,6 +435,7 @@ function renderQuestion() {
         <div class="q-nav">
           <button class="btn" data-action="back">${editing ? "Вернуться к плану" : "Назад"}</button>
           ${!editing && isAnswered(step.key) ? `<button class="btn" data-action="next">Дальше</button>` : ""}
+        </div>
         </div>
       </div>
       <p class="q-privacy">Ответы хранятся только в этой вкладке браузера.</p>
@@ -401,7 +473,10 @@ function showPlan() {
   openStep = null;
   view = "plan";
   explainOpen = false;
-  navRoot().innerHTML = `<div class="q-wrap"><div class="card">Составляем план…</div></div>`;
+  planFresh = true;
+  lastStepShown = null;
+  navRoot().dataset.enter = "";
+  navRoot().innerHTML = `<div class="q-wrap"><div class="plan-loading" role="status">Составляем план…</div></div>`;
   window.scrollTo({ top: 0 });
   evaluateSurvey();
 }
@@ -703,7 +778,8 @@ function renderPlan() {
 
   const a = data.audit;
   navRoot().innerHTML = `
-    <div class="plan">
+    <div class="plan${planFresh ? " plan-enter" : ""}">
+      <div class="photo photo-plan no-print" data-photo="plan" aria-hidden="true"></div>
       <div class="plan-head">
         <div class="print-only print-title">Навигатор мер поддержки · фонд «Дети наши» · ${escapeHtml(today)}</div>
         <h1>Ваш план</h1>
@@ -772,6 +848,8 @@ function renderPlan() {
       </aside>
     </div>
   `;
+  planFresh = false;
+  mountPhotos();
 }
 
 function shareLink() {
@@ -902,8 +980,21 @@ navRoot().addEventListener("click", (e) => {
   if (!el) return;
   const step = STEPS[currentStep];
 
-  if (el.dataset.val !== undefined) return applyAnswer(step.key, el.dataset.val);
-  if (el.dataset.age !== undefined) return applyAnswer("age", Number(el.dataset.age));
+  if (el.dataset.val !== undefined || el.dataset.age !== undefined) {
+    if (picking) return;
+    const key = el.dataset.age !== undefined ? "age" : step.key;
+    const value = el.dataset.age !== undefined ? Number(el.dataset.age) : el.dataset.val;
+    if (reducedMotion.matches) return applyAnswer(key, value);
+    // Отметка успевает появиться, и только потом открывается следующий вопрос
+    picking = true;
+    navRoot().querySelectorAll(".opt.selected").forEach((o) => o.classList.remove("selected"));
+    el.classList.add("selected", "is-picked");
+    setTimeout(() => {
+      picking = false;
+      applyAnswer(key, value);
+    }, 240);
+    return;
+  }
   if (el.dataset.edit) return editAnswer(el.dataset.edit);
   if (el.dataset.openCard) {
     const found = lastEval && allItems(lastEval).find((x) => x.measure.id === el.dataset.openCard);
@@ -923,7 +1014,9 @@ navRoot().addEventListener("click", (e) => {
       return goTo("question");
     case "explain":
       explainOpen = !explainOpen;
-      return renderQuestion();
+      navRoot().dataset.enter = "";
+      renderQuestion();
+      return navRoot().querySelector('[data-action="explain"]').focus();
     case "back":
       if (editing) return showPlan();
       if (currentStep === 0) return goTo("intro");
@@ -943,7 +1036,7 @@ navRoot().addEventListener("click", (e) => {
     case "retry":
       return showPlan();
     case "goto-deadlines":
-      document.getElementById("plan-deadlines").scrollIntoView({ block: "start" });
+      document.getElementById("plan-deadlines").scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
       break;
     case "print":
       trackEvent("plan_printed");
@@ -1051,7 +1144,7 @@ function openCardModal(item) {
         <span class="badge badge-cat">${escapeHtml(m.category)}</span>
         ${m.is_demo ? '<span class="badge badge-demo">Учебная демо-карточка</span>' : ""}
       </div>
-      <h3 style="margin:6px 0 0">${escapeHtml(m.title)}</h3>
+      <h3 class="detail-title">${escapeHtml(m.title)}</h3>
     </div>
   `;
 
@@ -1061,11 +1154,11 @@ function openCardModal(item) {
         ? '<div class="alert alert-warn">Это демонстрационная карточка для прототипа: перед реальным пилотом она проходит проверку эксперта фонда «Дети наши».</div>'
         : ""
     }
-    <p style="font-size:14px">${escapeHtml(m.short_description)}</p>
+    <p class="detail-lead">${escapeHtml(m.short_description)}</p>
 
     <div class="detail-block">
       <h4>Размер выплаты или принцип расчёта</h4>
-      <p style="font-size:14px;margin:0">${escapeHtml(m.amount_or_calc)}</p>
+      <p>${escapeHtml(m.amount_or_calc)}</p>
     </div>
 
     ${
@@ -1100,20 +1193,20 @@ function openCardModal(item) {
 
     ${
       m.deadlines
-        ? `<div class="detail-block"><h4>Сроки</h4><p style="font-size:14px;margin:0">${escapeHtml(m.deadlines)}</p></div>`
+        ? `<div class="detail-block"><h4>Сроки</h4><p>${escapeHtml(m.deadlines)}</p></div>`
         : ""
     }
 
     ${renderLegalBasis(item)}
 
-    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
+    <div class="detail-actions">
       <a class="btn btn-primary" href="${escapeHtml(m.official_source.url)}" target="_blank" rel="noopener noreferrer" id="btn-official-link">
-        Открыть официальный источник ↗
+        Открыть официальный источник
       </a>
       <button class="btn" id="btn-toggle-error-form">Сообщить о неточности</button>
     </div>
 
-    <div id="error-report-box" style="display:none;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
+    <div id="error-report-box" class="error-report" style="display:none">
       <div class="form-field">
         <label>Что не так? (без личных данных)</label>
         <select id="err-reason">
@@ -1129,7 +1222,7 @@ function openCardModal(item) {
         <input type="text" id="err-comment" placeholder="Например: изменился порядок подачи" />
       </div>
       <button class="btn btn-sm btn-primary" id="btn-send-error">Отправить редактору</button>
-      <span id="err-status" style="font-size:12px;margin-left:8px;color:var(--success)"></span>
+      <span id="err-status" class="err-status" role="status"></span>
     </div>
 
     <div class="meta-footer">
@@ -1384,12 +1477,12 @@ function renderEditorTable() {
         <tr>
           <td>
             <strong>${escapeHtml(m.title)}</strong>
-            <div style="font-size:12px;color:var(--muted)">${escapeHtml(m.id)} • ${escapeHtml(m.category)} • v${m.version}</div>
+            <div class="row-meta">${escapeHtml(m.id)} • ${escapeHtml(m.category)} • v${m.version}</div>
           </td>
           <td>${m.scope === "federal" ? "Вся РФ" : escapeHtml(m.regions.join(", "))}</td>
           <td>
             ${statusBadge}
-            <div style="font-size:11px;color:var(--muted);margin-top:4px">
+            <div class="row-meta">
               Проверено: ${escapeHtml(m.verified_at || "—")}<br/>
               След. проверка: ${escapeHtml(m.next_review_at || "—")}
             </div>
@@ -1474,7 +1567,7 @@ async function handleEditorAction(action, id) {
           <div class="test-row">
             <div>
               <strong>v${h.version}</strong> — ${escapeHtml(h.note)}
-              <div style="font-size:12px;color:var(--muted)">${escapeHtml(h.editor)} • ${escapeHtml(h.saved_at.slice(0, 19).replace("T", " "))} • статус: ${escapeHtml(h.snapshot.status)}</div>
+              <div class="row-meta">${escapeHtml(h.editor)} • ${escapeHtml(h.saved_at.slice(0, 19).replace("T", " "))} • статус: ${escapeHtml(h.snapshot.status)}</div>
             </div>
             <button class="btn btn-sm" data-rollback="${h.version}">Откатить</button>
           </div>
@@ -1642,7 +1735,7 @@ document.getElementById("btn-run-tests").addEventListener("click", async () => {
         <div class="test-row">
           <div>
             <strong>${escapeHtml(r.code)}: ${escapeHtml(r.name)}</strong>
-            <div style="font-size:12px;color:var(--muted)">${escapeHtml(r.detail)}</div>
+            <div class="row-meta">${escapeHtml(r.detail)}</div>
           </div>
           <span class="badge ${r.passed ? "badge-match" : "badge-danger"}">${r.passed ? "PASS" : "FAIL"}</span>
         </div>
@@ -1655,7 +1748,32 @@ window.addEventListener("beforeprint", () => {
   navRoot().querySelectorAll(".dl-notes").forEach((d) => (d.open = true));
 });
 
+// Модальные окна: Esc закрывает, фокус уходит в окно и возвращается обратно, страница под окном не прокручивается.
+let modalReturnFocus = null;
+document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+  new MutationObserver(() => {
+    const anyOpen = Boolean(document.querySelector(".modal-backdrop.open"));
+    document.body.classList.toggle("modal-open", anyOpen);
+    if (backdrop.classList.contains("open")) {
+      if (!backdrop.contains(document.activeElement)) {
+        modalReturnFocus = document.activeElement;
+        backdrop.querySelector(".modal").scrollTop = 0;
+        backdrop.querySelector(".modal-close").focus({ preventScroll: true });
+      }
+    } else if (!anyOpen && modalReturnFocus) {
+      if (document.contains(modalReturnFocus)) modalReturnFocus.focus({ preventScroll: true });
+      modalReturnFocus = null;
+    }
+  }).observe(backdrop, { attributes: true, attributeFilter: ["class"] });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const open = [...document.querySelectorAll(".modal-backdrop.open")].pop();
+  if (open) open.classList.remove("open");
+});
+
 // Init
+mountPhotos();
 trackEvent("session_started");
 const sharedSurvey = readSharedSurvey();
 if (sharedSurvey) {
@@ -1669,4 +1787,5 @@ if (surveyComplete()) {
   showPlan();
 } else {
   render();
+  if (view === "intro") navRoot().dataset.enter = "first";
 }

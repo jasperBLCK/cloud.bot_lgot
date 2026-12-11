@@ -5,11 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Навигатор мер поддержки — фонд «Дети наши»</title>
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#f5f5f7" />
-  <link rel="stylesheet" href="/static/ui.css" />
+  <meta name="description" content="Семь коротких вопросов — и личный план: какие меры поддержки стоит проверить, куда идти и какие сроки не пропустить. Без регистрации." />
+  <meta name="theme-color" content="#f2ebdd" />
+  <link rel="icon" href="/static/img/icon.svg" type="image/svg+xml" />
+  <link rel="preload" href="/static/fonts/Piazzolla.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/static/fonts/GolosText.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main">К содержанию</a>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -24,24 +28,28 @@
     </div>
   </header>
 
-  <main class="container">
+  <main class="container" id="main">
     <!-- Навигатор -->
     <section id="tab-chat" class="tab-panel active">
-      <div class="demo-bar" aria-label="Примеры для показа">
-        <span class="demo-bar-label">Примеры:</span>
-        <button class="btn btn-sm" id="preset-artem" title="19 лет, Смоленская область, учится очно">Артём, 19, студент</button>
-        <button class="btn btn-sm" id="preset-maria" title="21 год, прописка в Смоленской области, живёт в Москве, статус «не знаю»">Мария, 21, не знает статус</button>
-        <button class="btn btn-sm" id="preset-daniil" title="20 лет, Новосибирская область — региона нет в пилоте">Даниил, 20, другой регион</button>
-        <button class="btn btn-sm" id="preset-conflict" title="Учится очно и ищет работу как безработный">Противоречие в ответах</button>
-        <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить</button>
-      </div>
-
       <div id="nav-root"></div>
+
+      <aside class="demo-bar" aria-label="Примеры для показа">
+        <span class="demo-bar-label">Для показа прототипа — готовые примеры ответов:</span>
+        <div class="demo-bar-buttons">
+          <button class="btn btn-sm" id="preset-artem" title="19 лет, Смоленская область, учится очно">Артём, 19, студент</button>
+          <button class="btn btn-sm" id="preset-maria" title="21 год, прописка в Смоленской области, живёт в Москве, статус «не знаю»">Мария, 21, не знает статус</button>
+          <button class="btn btn-sm" id="preset-daniil" title="20 лет, Новосибирская область — региона нет в пилоте">Даниил, 20, другой регион</button>
+          <button class="btn btn-sm" id="preset-conflict" title="Учится очно и ищет работу как безработный">Противоречие в ответах</button>
+          <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить</button>
+        </div>
+      </aside>
     </section>
 
     <!-- Кабинет редактора -->
     <section id="tab-editor" class="tab-panel">
       <div class="lock" id="editor-lock">
+        <div class="photo photo-desk" data-photo="desk" aria-hidden="true"></div>
+        <div class="lock-body">
         <h1>Кабинет редактора</h1>
         <p>
           Доступ только у уполномоченных сотрудников фонда. Редактор создаёт, исправляет, публикует и снимает
@@ -54,7 +62,8 @@
         <div class="lock-hint">
           Демо-PIN: <code>detinashi2026</code> (в продакшене — SSO / RBAC без хранения секретов в коде).
         </div>
-        <div id="editor-login-error" class="alert alert-danger" style="display:none;margin-top:12px"></div>
+        <div id="editor-login-error" class="alert alert-danger" role="alert" style="display:none"></div>
+        </div>
       </div>
 
       <div id="editor-workspace" style="display:none">
@@ -164,7 +173,7 @@
 
   <!-- MODAL: MEASURE DETAIL -->
   <div class="modal-backdrop" id="modal-detail">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-header">
         <div id="detail-header"></div>
         <button class="modal-close" aria-label="Закрыть" data-close="modal-detail">×</button>
@@ -175,7 +184,7 @@
 
   <!-- MODAL: GLOSSARY -->
   <div class="modal-backdrop" id="modal-glossary">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-header">
         <h3>Простыми словами о терминах</h3>
         <button class="modal-close" aria-label="Закрыть" data-close="modal-glossary">×</button>
@@ -201,7 +210,7 @@
 
   <!-- MODAL: EDITOR CREATE / EDIT -->
   <div class="modal-backdrop" id="modal-editor-form">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-header">
         <h3 id="editor-form-title">Редактирование карточки</h3>
         <button class="modal-close" aria-label="Закрыть" data-close="modal-editor-form">×</button>
@@ -298,7 +307,7 @@
 
   <!-- MODAL: VERSION HISTORY -->
   <div class="modal-backdrop" id="modal-history">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-header">
         <h3 id="history-title">История версий</h3>
         <button class="modal-close" aria-label="Закрыть" data-close="modal-history">×</button>
@@ -306,6 +315,13 @@
       <div id="history-body"></div>
     </div>
   </div>
+
+  <footer class="colophon">
+    <div class="colophon-inner">
+      <p>Навигатор не назначает выплаты и ничего не обещает: он объясняет, что стоит проверить и куда обратиться. Решение принимают государственные органы.</p>
+      <p>Прототип фонда «Дети наши». Пилот — Смоленская область.</p>
+    </div>
+  </footer>
 
   <script src="/static/app.js"></script>
   <script src="/static/demand.js" defer></script>
