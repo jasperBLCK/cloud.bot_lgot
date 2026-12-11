@@ -363,7 +363,7 @@ input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; flex: n
 /* Окна */
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; display: none; align-items: flex-end; justify-content: center; background: rgba(16, 27, 77, 0.6); }
 .modal-backdrop.open { display: flex; }
-.modal { background: var(--paper); width: 100%; max-width: 760px; max-height: 92vh; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 0 18px 24px; border-top: 6px solid var(--route); }
+.modal { background: var(--paper); width: 100%; max-width: 760px; max-height: 92vh; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 120px; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 0 18px 24px; border-top: 6px solid var(--route); }
 .modal-header { position: sticky; top: 0; z-index: 2; background: var(--paper); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 0 12px; border-bottom: 2px solid var(--ink); margin-bottom: 14px; }
 .modal-header h3 { font-size: clamp(1.1rem, 1.6vw + 0.8rem, 1.5rem); font-weight: 600; overflow-wrap: anywhere; }
 .modal-close { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); font-size: 1.5rem; line-height: 1; cursor: pointer; transition: background-color 0.15s, transform 0.2s var(--ease); }
@@ -475,6 +475,7 @@ input::placeholder { color: #6b7396; }
 }
 
 @media print {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
   body { background: #fff; font-size: 11pt; }
   .topbar, .demo-bar, .no-print, .modal-backdrop, .skip-link, .photo { display: none !important; }
   .print-only { display: block; }
