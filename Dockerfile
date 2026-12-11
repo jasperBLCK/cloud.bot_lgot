@@ -9,7 +9,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY data ./data
 COPY static ./static
-COPY tests ./tests
+# Сценарии приёмки нужны демо-адресу /api/tests/run; pytest в образ не ставится.
+COPY tests/scenarios.py ./tests/
 
 RUN useradd --system --uid 10001 app && chown -R app /app
 USER app

@@ -14,12 +14,12 @@ import html
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
 import httpx
-from sqlalchemy import desc, func, insert, select
+from sqlalchemy import desc, func, insert, select, text
 from sqlalchemy.engine import Engine
 
 from app import db
@@ -209,6 +209,9 @@ def http_fetcher(timeout: float = 30.0) -> Fetcher:
 SEED_SNAPSHOTS = DATA_DIR / "legal_snapshots.json"
 
 
+_SYNC_LOCK = 67_090  # advisory-блокировка PostgreSQL для плановой сверки
+
+
 class LegalWatch:
     def __init__(self, engine: Engine, store, fetcher: Optional[Fetcher] = None,
                  seed_snapshots: Path = SEED_SNAPSHOTS):
@@ -368,6 +371,28 @@ class LegalWatch:
                 insert(db.legal_sync_runs).values(at=datetime.now(timezone.utc), ok=not errors, summary=summary)
             )
         return summary
+
+    def scheduled_sync(self, interval_hours: float) -> Optional[dict]:
+        """Плановая сверка: одна на все копии приложения. None — её сделал или делает кто-то другой."""
+        with self._engine.connect() as conn:
+            postgres = conn.dialect.name == "postgresql"
+            if postgres and not conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": _SYNC_LOCK}).scalar():
+                return None
+            try:
+                last = conn.execute(
+                    select(db.legal_sync_runs.c.at).order_by(desc(db.legal_sync_runs.c.id)).limit(1)
+                ).scalar()
+                if last is not None:
+                    if last.tzinfo is None:
+                        last = last.replace(tzinfo=timezone.utc)
+                    if datetime.now(timezone.utc) - last < timedelta(hours=interval_hours / 2):
+                        return None
+                conn.commit()
+                return self.sync()
+            finally:
+                if postgres:
+                    conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _SYNC_LOCK})
+                    conn.commit()
 
     def last_runs(self, limit: int = 5) -> list[dict]:
         with self._engine.connect() as conn:

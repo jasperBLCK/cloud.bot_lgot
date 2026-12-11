@@ -22,6 +22,22 @@ SECURITY_HEADERS = {
 }
 
 
+HSTS = "max-age=31536000; includeSubDomains"
+
+
+def client_address(peer: Optional[str], forwarded_for: Optional[str], trusted_hops: int) -> str:
+    """Адрес клиента для лимита запросов.
+
+    X-Forwarded-For клиент может подделать, поэтому берём запись, которую дописал
+    последний из `trusted_hops` своих прокси, а без прокси заголовок не читаем вовсе.
+    """
+    if trusted_hops > 0 and forwarded_for:
+        chain = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+        if chain:
+            return chain[max(len(chain) - trusted_hops, 0)]
+    return peer or "unknown"
+
+
 def token_matches(provided: Optional[str], expected_sha256: Optional[str]) -> bool:
     if not provided or not expected_sha256:
         return False

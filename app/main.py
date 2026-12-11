@@ -30,7 +30,7 @@ from app.models import (
     MeasureUpdate,
     SurveyInput,
 )
-from app.security import SECURITY_HEADERS, SlidingWindowLimiter, setup_logging, token_matches
+from app.security import HSTS, SECURITY_HEADERS, SlidingWindowLimiter, client_address, setup_logging, token_matches
 from app.storage import MeasureStore, NotAllowed, VersionConflict
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -72,7 +72,10 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             async def loop() -> None:
                 while True:
                     try:
-                        summary = await asyncio.to_thread(legal.sync)
+                        summary = await asyncio.to_thread(legal.scheduled_sync, hours)
+                        if summary is None:  # сверку уже выполнила или выполняет другая копия приложения
+                            await asyncio.sleep(hours * 3600)
+                            continue
                         log.info("legal_sync", extra={"fields": {"held": len(summary["held"]), "errors": len(summary["errors"])}})
                     except Exception:
                         log.exception("legal_sync_failed")
@@ -88,7 +91,8 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
     app.state.engine = engine
 
     def client_key(request: Request) -> str:
-        return request.client.host if request.client else "unknown"
+        return client_address(request.client.host if request.client else None,
+                              request.headers.get("x-forwarded-for"), settings.trusted_proxy_hops)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -102,6 +106,8 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
+        if not settings.is_demo:
+            response.headers.setdefault("Strict-Transport-Security", HSTS)
         response.headers["X-Request-Id"] = request_id
         if path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")

@@ -91,14 +91,18 @@
 ## Запуск
 
 ```bash
-pip install -r requirements.txt
-python -m uvicorn app.main:app --port 8000      # SQLite, демо-режим, PIN редактора detinashi2026
-python -m pytest -q                              # 63 теста
+pip install -r requirements-dev.txt
+APP_ENV=demo python -m uvicorn app.main:app --port 8000   # SQLite, демо-режим, PIN редактора detinashi2026
+python -m pytest -q
 python -m app.sync                               # разовая сверка с pravo.gov.ru
 ```
 
 С PostgreSQL: `docker compose up --build`. Параметры — в `.env.example`.
-В режиме `APP_ENV=production` демо-PIN, сброс базы и запуск тестов через API отключены.
+Без `APP_ENV` сервис стартует как `production`: демо-PIN, сброс базы и запуск тестов через API отключены, кабинет открывается только ключом из `EDITOR_TOKEN_SHA256`. Демо-режим включается явно: `APP_ENV=demo`.
+
+За балансировщиком задайте `TRUSTED_PROXY_HOPS` — число своих прокси перед приложением. Тогда лимит запросов считается по адресу клиента из `X-Forwarded-For`, а не по адресу балансировщика. Без этой настройки заголовок не читается: клиент мог бы его подделать.
+
+Плановая сверка с законами (`LEGAL_SYNC_INTERVAL_HOURS`) на PostgreSQL выполняется одной копией приложения: остальные пропускают её по advisory-блокировке.
 
 ## API
 

@@ -283,3 +283,47 @@ def test_report_resolution_is_audited(api):
     assert client.post(f"/api/editor/reports/{report['id']}/resolve", headers=H).json()["status"] == "resolved"
     assert client.get("/api/editor/review-queue", headers=H).json()["open_reports"] == []
     assert any(a["action"] == "report_resolve" for a in client.get("/api/editor/audit", headers=H).json()["items"])
+
+
+def test_default_environment_is_closed(monkeypatch):
+    for name in ("APP_ENV", "EDITOR_TOKEN", "EDITOR_TOKEN_SHA256"):
+        monkeypatch.delenv(name, raising=False)
+    settings = load_settings()
+    assert settings.app_env == "production" and settings.editor_token_sha256 is None
+    client = TestClient(create_app(replace(settings, database_url="sqlite://"), legal_fetcher=FakePortal()))
+    assert client.get("/api/editor/me", headers={"X-Editor-Pin": "detinashi2026"}).status_code == 403
+    assert client.get("/api/demo/demand").status_code == 404
+    assert "editor_demo_hint" not in client.get("/api/config").json()
+    assert "max-age" in client.get("/api/health/live").headers["Strict-Transport-Security"]
+
+
+def test_unknown_environment_is_rejected(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    with pytest.raises(ValueError):
+        load_settings()
+
+
+def test_client_address_ignores_forwarded_header_without_trusted_proxy():
+    from app.security import client_address
+
+    assert client_address("10.0.0.1", "1.2.3.4", 0) == "10.0.0.1"
+    assert client_address("10.0.0.1", "1.2.3.4", 1) == "1.2.3.4"
+    # клиент дописал свой адрес слева: верим только записи своего прокси
+    assert client_address("10.0.0.1", "9.9.9.9, 1.2.3.4", 1) == "1.2.3.4"
+    assert client_address("10.0.0.1", "9.9.9.9, 1.2.3.4, 10.0.0.2", 2) == "1.2.3.4"
+    assert client_address("10.0.0.1", None, 1) == "10.0.0.1"
+
+
+def test_rate_limit_is_per_client_behind_proxy():
+    client, _ = make_client(rate_limit_per_minute=2, trusted_proxy_hops=1)
+    for _ in range(2):
+        assert client.get("/api/config", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
+    assert client.get("/api/config", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 429
+    assert client.get("/api/config", headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 200
+
+
+def test_scheduled_sync_skips_when_recently_done(api):
+    client, _ = api
+    legal = client.app.state.legal
+    assert legal.scheduled_sync(24) is not None
+    assert legal.scheduled_sync(24) is None

@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
 DEMO_EDITOR_PIN = "detinashi2026"
+APP_ENVS = {"demo", "production"}
 
 
 def _sha256(value: str) -> str:
@@ -24,6 +25,7 @@ class Settings:
     rate_limit_per_minute: int
     staff_token_ttl_days: int
     auth_failures_per_minute: int
+    trusted_proxy_hops: int
     legal_fetch_timeout: float
     legal_max_staleness_days: int
     llm_api_key: Optional[str]
@@ -36,7 +38,10 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    app_env = os.getenv("APP_ENV", "demo").lower()
+    # Без явного APP_ENV сервис закрыт: демо-PIN и демо-адреса включаются только осознанно.
+    app_env = os.getenv("APP_ENV", "production").lower()
+    if app_env not in APP_ENVS:
+        raise ValueError(f"APP_ENV должен быть одним из {sorted(APP_ENVS)}, получено: {app_env!r}")
     token_hash = os.getenv("EDITOR_TOKEN_SHA256")
     token_plain = os.getenv("EDITOR_TOKEN")
     if not token_hash and token_plain:
@@ -51,6 +56,7 @@ def load_settings() -> Settings:
         rate_limit_per_minute=int(os.getenv("RATE_LIMIT_PER_MINUTE", "240")),
         staff_token_ttl_days=int(os.getenv("STAFF_TOKEN_TTL_DAYS", "90")),
         auth_failures_per_minute=int(os.getenv("AUTH_FAILURES_PER_MINUTE", "10")),
+        trusted_proxy_hops=max(int(os.getenv("TRUSTED_PROXY_HOPS", "0")), 0),
         legal_fetch_timeout=float(os.getenv("LEGAL_FETCH_TIMEOUT", "30")),
         legal_max_staleness_days=int(os.getenv("LEGAL_MAX_STALENESS_DAYS", "7")),
         llm_api_key=os.getenv("LLM_API_KEY"),
