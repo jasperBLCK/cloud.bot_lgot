@@ -9,23 +9,29 @@
  */
 
 :root {
-  /* Цвет: бумага, туман, чернила, графит и один акцент */
+  /* Цвет в духе iOS: серый фон страницы, белые поверхности, один синий акцент */
+  --bg: #f5f5f7;
   --paper: #ffffff;
-  --mist: #f5f5f7;
-  --mist-strong: #e8e8ed;
+  --mist: rgba(118, 118, 128, 0.12);
+  --mist-strong: rgba(118, 118, 128, 0.2);
   --ink: #1d1d1f;
   --graphite: #6e6e73;
-  --line: #d9d9de;
-  --accent: #15755a;
-  --accent-strong: #0e5c46;
-  --accent-soft: #e7f3ee;
+  --line: rgba(60, 60, 67, 0.16);
+  --accent: #0071e3;
+  --accent-strong: #0066cc;
+  --accent-soft: rgba(0, 113, 227, 0.1);
   --on-accent: #ffffff;
 
-  /* Смысловые цвета — только для сроков, предупреждений и ошибок */
-  --warn: #9a5200;
-  --warn-soft: #fdf3e1;
-  --danger: #b3261e;
-  --danger-soft: #fcebea;
+  /* Смысловые цвета — только для статусов, сроков и ошибок */
+  --ok: #1d7a3a;
+  --ok-soft: rgba(52, 199, 89, 0.16);
+  --warn: #b25000;
+  --warn-soft: rgba(255, 149, 0, 0.14);
+  --danger: #d70015;
+  --danger-soft: rgba(255, 59, 48, 0.12);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-float: 0 20px 60px rgba(0, 0, 0, 0.22);
 
   /* Типографика: системный стек, без внешних шрифтов */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI",
@@ -36,7 +42,8 @@
   --text-md: 17px;
   --text-lg: 21px;
   --text-xl: 28px;
-  --text-2xl: 40px;
+  --text-2xl: 44px;
+  --text-hero: 56px;
   --leading: 1.47;
   --tracking-tight: -0.022em;
 
@@ -49,23 +56,23 @@
   --space-6: 32px;
   --space-7: 48px;
   --space-8: 72px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 22px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
   --radius-pill: 999px;
 
-  --focus-ring: 0 0 0 3px var(--paper), 0 0 0 6px var(--accent);
-  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --focus-ring: 0 0 0 4px rgba(0, 113, 227, 0.35);
+  --ease: cubic-bezier(0.28, 0.11, 0.32, 1);
   --speed: 0.18s;
 
   /* Имена из прежней версии: на них опираются встроенные стили в разметке из JS */
   --muted: var(--graphite);
   --border: var(--line);
   --surface: var(--paper);
-  --surface-alt: var(--mist);
+  --surface-alt: var(--bg);
   --text: var(--ink);
   --primary: var(--accent);
-  --success: var(--accent);
+  --success: var(--ok);
 }
 
 *,
@@ -80,7 +87,7 @@ html {
 
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
   font-size: var(--text-md);
@@ -93,9 +100,9 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: var(--tracking-tight);
-  line-height: 1.15;
+  line-height: 1.12;
 }
 
 h3 {
@@ -113,7 +120,7 @@ p {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-strong);
   text-underline-offset: 3px;
 }
 
@@ -167,11 +174,15 @@ textarea {
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
-  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease), transform var(--speed) var(--ease);
 }
 
 .btn:hover {
   background: var(--mist-strong);
+}
+
+.btn:active {
+  transform: scale(0.97);
 }
 
 .btn:focus-visible {
@@ -189,12 +200,12 @@ textarea {
 }
 
 .btn-primary:hover {
-  background: var(--accent-strong);
+  background: #0077ed;
 }
 
 .btn-quiet {
   background: transparent;
-  color: var(--graphite);
+  color: var(--accent-strong);
 }
 
 .btn-danger {
@@ -207,12 +218,12 @@ textarea {
 }
 
 .btn-success {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--ok-soft);
+  color: var(--ok);
 }
 
 .btn-success:hover {
-  background: #d3eadf;
+  background: rgba(52, 199, 89, 0.26);
 }
 
 .btn-sm {
@@ -234,8 +245,8 @@ textarea {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--accent-strong);
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
 }
@@ -248,9 +259,9 @@ textarea {
 /* --- Карточка --- */
 .card {
   background: var(--paper);
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: var(--space-5);
+  box-shadow: var(--shadow-card);
 }
 
 .card + .card {
@@ -271,8 +282,8 @@ textarea {
 }
 
 .badge-match {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--ok-soft);
+  color: var(--ok);
 }
 
 .badge-clarify {
@@ -289,10 +300,15 @@ textarea {
 .alert {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--mist);
+  background: var(--paper);
   color: var(--ink);
   font-size: var(--text-sm);
   margin-bottom: var(--space-3);
+}
+
+.modal .alert,
+.card .alert {
+  background: var(--bg);
 }
 
 .alert-warn {
@@ -336,8 +352,8 @@ textarea {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--paper);
-  font-size: var(--text-sm);
-  transition: border-color var(--speed) var(--ease);
+  font-size: var(--text-md);
+  transition: border-color var(--speed) var(--ease), box-shadow var(--speed) var(--ease);
 }
 
 textarea {
@@ -355,7 +371,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
 
 input:disabled {
@@ -364,11 +380,38 @@ input:disabled {
 }
 
 input[type="checkbox"] {
-  width: 22px;
-  height: 22px;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
   min-height: 0;
   margin: 0;
-  accent-color: var(--accent);
+  padding: 0;
+  border: 1.5px solid rgba(60, 60, 67, 0.36);
+  border-radius: 50%;
+  background: var(--paper) center / 14px no-repeat;
+  cursor: pointer;
+  transition: background-color var(--speed) var(--ease), border-color var(--speed) var(--ease);
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 7.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+input[type="checkbox"]:focus-visible {
+  border-radius: 50%;
+}
+
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%236e6e73' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px;
 }
 
 /* --- Таблица --- */
@@ -424,7 +467,7 @@ input[type="checkbox"] {
 .empty {
   padding: var(--space-6) var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--mist);
+  background: var(--bg);
   color: var(--graphite);
   font-size: var(--text-sm);
   text-align: center;
@@ -434,12 +477,12 @@ input[type="checkbox"] {
 .stat-tile {
   padding: var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--mist);
+  background: var(--bg);
 }
 
 .stat-num {
   font-size: var(--text-xl);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: var(--tracking-tight);
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
