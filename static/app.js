@@ -92,6 +92,7 @@ document.querySelectorAll(".nav-tab").forEach((btn) => {
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+    window.scrollTo({ top: 0 });
     if (btn.dataset.tab === "analytics") {
       loadAnalytics();
     }
