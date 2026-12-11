@@ -269,8 +269,17 @@ def _scenario_12_profile_change_recalculates() -> tuple[bool, str]:
 def _scenario_13_editor_publish_validation_and_rollback() -> tuple[bool, str]:
     if True:
         st = MeasureStore(make_engine("sqlite://"))
-        # 1. Try publishing draft -> succeeds because demo draft has source & verified_at
-        updated = st.update("smol-demo-draft-card", MeasureUpdate(status="published", title="Обновлённый заголовок"))
+        # 1. Без привязки к закону публикация отклоняется; с привязкой — проходит
+        no_ref = False
+        try:
+            st.update("smol-demo-draft-card", MeasureUpdate(status="published"))
+        except ValueError:
+            no_ref = True
+        updated = st.update(
+            "smol-demo-draft-card",
+            MeasureUpdate(status="published", title="Обновлённый заголовок",
+                          legal_refs=[{"act_id": "159-FZ", "article": "6"}]),
+        )
         # 2. Verify validation rejects missing source URL
         rejected = False
         try:
@@ -282,7 +291,7 @@ def _scenario_13_editor_publish_validation_and_rollback() -> tuple[bool, str]:
             rejected = True
         # 3. Rollback to v1
         rolled = st.rollback("smol-demo-draft-card", 1)
-        ok = updated.version == 2 and rejected and rolled.status == "draft" and rolled.version == 3
+        ok = no_ref and updated.version == 2 and rejected and rolled.status == "draft" and rolled.version == 3
         return ok, "Валидация публикации, версионирование и откат к v1 работают корректно."
 
 

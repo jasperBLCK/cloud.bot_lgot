@@ -669,6 +669,7 @@ function renderPlan() {
     notices += `<div class="alert ${data.supported_region ? "alert-info" : "alert-warn"}">${escapeHtml(data.region_notice)}</div>`;
   }
   if (data.age_pilot_notice) notices += `<div class="alert alert-info">${escapeHtml(data.age_pilot_notice)}</div>`;
+  if (data.legal_basis_notice) notices += `<div class="alert alert-info">${escapeHtml(data.legal_basis_notice)}</div>`;
   if (data.legal_hold_notice) notices += `<div class="alert alert-info">${escapeHtml(data.legal_hold_notice)}</div>`;
   if (data.fallback_guidance) notices += `<div class="alert alert-warn">${escapeHtml(data.fallback_guidance)}</div>`;
 
@@ -1000,6 +1001,44 @@ navRoot().addEventListener("keydown", (e) => {
   }
 });
 
+function formatLegalRefs(refs) {
+  return (refs || []).map((r) => [r.act_id, r.article, r.clause].filter(Boolean).join("/")).join(", ");
+}
+
+function parseLegalRefs(text) {
+  return text
+    .split(",")
+    .map((part) => part.trim().split("/").map((x) => x.trim()))
+    .filter((p) => p[0] && p[1])
+    .map(([act_id, article, clause]) => ({ act_id, article, clause: clause || null }));
+}
+
+// Юридический блок карточки. Показывает только то, что сервер собрал из сверенных привязок
+// (item.legal_basis); текст, введённый редактором, сюда не попадает.
+function renderLegalCitation(c) {
+  const where = [c.article ? `статья ${c.article}` : "", c.clause ? `пункт (часть) ${c.clause}` : ""].filter(Boolean).join(", ");
+  const verified = c.status === "verified";
+  return `<li class="legal-citation" data-legal-status="${escapeHtml(c.status)}">
+    <cite><a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.act_title)}${where ? ", " + escapeHtml(where) : ""}</a></cite>
+    ${c.heading ? `<p class="legal-citation-heading">${escapeHtml(c.heading)}</p>` : ""}
+    ${c.quote ? `<blockquote class="legal-citation-quote" cite="${escapeHtml(c.url)}">«${escapeHtml(c.quote)}${c.quote_truncated ? "…" : ""}»</blockquote>` : ""}
+    <p class="legal-citation-meta"><small>${
+      verified
+        ? `Редакция от <time>${escapeHtml(c.edition || "—")}</time>; текст сверен с порталом <time>${escapeHtml(c.text_fetched_at || "—")}</time>.`
+        : "<strong>Не подтверждено:</strong> текст нормы автоматически не сверяется."
+    }${c.note ? " " + escapeHtml(c.note) : ""}</small></p>
+  </li>`;
+}
+
+function renderLegalBasis(item) {
+  return `<section class="detail-block legal-basis" aria-label="Правовое основание">
+    <h4>На чём основано (официальный текст закона)</h4>
+    <ul class="legal-basis-list">${(item.legal_basis || []).map(renderLegalCitation).join("")}</ul>
+    <p class="legal-basis-disclaimer"><small>Ссылки и цитаты взяты из официального текста на pravo.gov.ru автоматически.
+      Пересказ условий в карточке составлен редакцией и юристом не проверялся — при расхождении верен текст закона.</small></p>
+  </section>`;
+}
+
 function openCardModal(item) {
   const m = item.measure;
   trackEvent("card_viewed", m.id);
@@ -1065,6 +1104,8 @@ function openCardModal(item) {
         ? `<div class="detail-block"><h4>Сроки</h4><p style="font-size:14px;margin:0">${escapeHtml(m.deadlines)}</p></div>`
         : ""
     }
+
+    ${renderLegalBasis(item)}
 
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
       <a class="btn btn-primary" href="${escapeHtml(m.official_source.url)}" target="_blank" rel="noopener noreferrer" id="btn-official-link">
@@ -1467,6 +1508,7 @@ function openEditorForm(mode, item = null) {
   document.getElementById("ef-amount").value = item ? item.amount_or_calc : "";
   document.getElementById("ef-source-title").value = item ? item.official_source.title : "";
   document.getElementById("ef-source-url").value = item ? item.official_source.url : "https://";
+  document.getElementById("ef-legal-refs").value = formatLegalRefs(item ? item.legal_refs : []);
   document.getElementById("ef-verified").value = item ? item.verified_at || "" : new Date().toISOString().slice(0, 10);
   document.getElementById("ef-next-review").value = item ? item.next_review_at || "" : "2027-06-01";
   document.getElementById("ef-editor").value = item ? item.editor : "Эксперт фонда";
@@ -1504,6 +1546,7 @@ document.getElementById("editor-form").addEventListener("submit", async (e) => {
       title: document.getElementById("ef-source-title").value.trim(),
       url: document.getElementById("ef-source-url").value.trim(),
     },
+    legal_refs: parseLegalRefs(document.getElementById("ef-legal-refs").value),
     verified_at: document.getElementById("ef-verified").value || null,
     next_review_at: document.getElementById("ef-next-review").value || null,
     editor: document.getElementById("ef-editor").value.trim(),

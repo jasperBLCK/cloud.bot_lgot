@@ -2,14 +2,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Optional
+from typing import Callable, Optional
 
+from app.citations import derived_source, has_displayable_ref, publication_problems
 from app.models import (
     ActionPlan,
     AuditTrace,
     EvaluatedMeasure,
     EvaluationResponse,
     ExcludedMeasure,
+    LegalCitation,
     Measure,
     PlanDeadline,
     PlanStep,
@@ -96,13 +98,18 @@ def evaluate_measures(
     survey: SurveyInput,
     today: Optional[date] = None,
     ruleset_version: str = "",
+    legal_basis: Optional[Callable[[Measure], list[LegalCitation]]] = None,
 ) -> EvaluationResponse:
+    """`legal_basis` собирает для карточки ссылки на нормы из привязок и сохранённых официальных
+    текстов. Карточка, для которой он ничего не вернул, пользователю не показывается."""
     eval_date = today or date.today()
+    basis_by_id: dict[str, list[LegalCitation]] = {}
 
     filtered_draft = 0
     filtered_archived = 0
     filtered_expired = 0
     filtered_legal_hold = 0
+    filtered_unconfirmed_legal = 0
     active_measures: list[Measure] = []
 
     for m in measures:
@@ -119,6 +126,16 @@ def evaluate_measures(
             # Закон, на который ссылается карточка, изменился — до проверки редактором не показываем.
             filtered_legal_hold += 1
             continue
+        if publication_problems(m) or not has_displayable_ref(m):
+            # Ссылку на норму нечем подтвердить (нет привязки, она не сверена или в тексте
+            # упомянута статья вне привязок) — такую карточку пользователю не показываем.
+            filtered_unconfirmed_legal += 1
+            continue
+        if legal_basis is not None:
+            basis_by_id[m.id] = legal_basis(m)
+            if not basis_by_id[m.id]:
+                filtered_unconfirmed_legal += 1
+                continue
         active_measures.append(m)
 
     residence_region = None if _is_unknown(survey.region) else survey.region
@@ -180,8 +197,12 @@ def evaluate_measures(
                 if not probe.reject_reason:
                     upcoming.append((m, bool(probe.clarify)))
             continue
+        basis = basis_by_id.get(m.id, [])
+        source = derived_source(basis)
         item = EvaluatedMeasure(
-            measure=m,
+            # Источник в выдаче собран из привязки к закону, а не из текста, введённого редактором.
+            measure=m.model_copy(update={"official_source": source}) if source else m,
+            legal_basis=basis,
             match_level="needs_clarification" if verdict.clarify else "matched",
             reasons=verdict.reasons,
             missing_or_clarify=verdict.clarify,
@@ -209,6 +230,13 @@ def evaluate_measures(
             "и мы перепроверяем условия. Загляните позже или уточните в органе опеки."
         )
 
+    legal_basis_notice: Optional[str] = None
+    if filtered_unconfirmed_legal:
+        legal_basis_notice = (
+            f"Часть мер ({filtered_unconfirmed_legal}) не показана: ссылку на закон в них пока не удалось "
+            "подтвердить по официальному тексту. Уточните доступные меры в органе опеки или соцзащите."
+        )
+
     audit = AuditTrace(
         total_in_db=len(measures),
         active_evaluated=len(active_measures),
@@ -216,6 +244,7 @@ def evaluate_measures(
         filtered_archived=filtered_archived,
         filtered_expired=filtered_expired,
         filtered_legal_hold=filtered_legal_hold,
+        filtered_unconfirmed_legal=filtered_unconfirmed_legal,
         ruleset_version=ruleset_version,
         supported_regions=SUPPORTED_REGIONS,
         evaluation_date=eval_date.isoformat(),
@@ -231,6 +260,7 @@ def evaluate_measures(
         needs_clarification=needs_clarification,
         fallback_guidance=fallback_guidance,
         legal_hold_notice=legal_hold_notice,
+        legal_basis_notice=legal_basis_notice,
         excluded=excluded,
         action_plan=build_action_plan(
             matched, needs_clarification, unknown_fields, survey=survey, today=eval_date, upcoming=upcoming

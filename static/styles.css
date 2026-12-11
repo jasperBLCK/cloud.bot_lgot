@@ -1468,3 +1468,12 @@ ul.check-list {
     text-decoration: none;
   }
 }
+
+/* Правовое основание в карточке: только то, что сервер собрал из сверенных привязок */
+.legal-basis-list { list-style: none; padding: 0; margin: 0; }
+.legal-citation + .legal-citation { margin-top: var(--space-4, 16px); }
+.legal-citation cite { font-style: normal; font-weight: 600; }
+.legal-citation-heading { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.legal-citation-quote { margin: 8px 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--border); font-size: 14px; line-height: 1.5; }
+.legal-citation-meta, .legal-basis-disclaimer { margin: 6px 0 0; color: var(--muted); }
+.legal-citation[data-legal-status="act_only"] .legal-citation-meta strong { color: var(--warn); }
