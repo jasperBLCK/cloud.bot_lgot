@@ -1,6 +1,6 @@
 """Ссылки на нормы в выдаче: только из привязок и сохранённого официального текста."""
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -177,3 +177,30 @@ def test_api_returns_legal_basis_and_ignores_editor_source():
     assert item["legal_basis"][0]["article"] == "8" and item["legal_basis"][0]["status"] == "verified"
     assert "pravo.gov.ru" in item["measure"]["official_source"]["url"]
     assert "example.com" not in json.dumps(out) and "ст. 99" not in json.dumps(out, ensure_ascii=False)
+
+
+def test_migration_adds_clauses_to_cards_seeded_before_upgrade(tmp_path):
+    """База, заполненная до появления `clause`: миграция 0004 дописывает пункт, чужие правки не трогает."""
+    from sqlalchemy import create_engine, insert, select
+
+    from app import db
+
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    old = create_engine(url)
+    db.metadata.create_all(old, tables=[t for t in db.metadata.sorted_tables if t.name != "staff"])
+    with old.begin() as conn:
+        for card in SEED:
+            payload = card.model_dump()
+            for ref in payload["legal_refs"]:
+                ref["clause"] = "2" if card.id == "fed-housing-right" else None  # одну привязку редактор уже задал сам
+            conn.execute(insert(db.measures).values(id=card.id, status=card.status, version=card.version,
+                                                    payload=payload, updated_at=datetime.now(timezone.utc)))
+    old.dispose()
+
+    engine = db.make_engine(url)
+    with engine.connect() as conn:
+        stored = {i: p for i, p in conn.execute(select(db.measures.c.id, db.measures.c.payload))}
+    for card in SEED:
+        got = [r["clause"] for r in stored[card.id]["legal_refs"]]
+        want = ["2"] if card.id == "fed-housing-right" else [r.clause for r in card.legal_refs]
+        assert got == want, card.id

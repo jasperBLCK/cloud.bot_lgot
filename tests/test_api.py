@@ -244,7 +244,7 @@ def test_migrations_upgrade_legacy_database_and_match_models(tmp_path):
     engine = db.make_engine(url)
     with engine.connect() as conn:
         assert "staff" in inspect(conn).get_table_names()
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0004"
         assert conn.execute(text("SELECT count FROM event_counters")).scalar() == 7
         # модели и миграции не расходятся
         assert compare_metadata(MigrationContext.configure(conn), db.metadata) == []

@@ -1,0 +1,60 @@
+"""Пункты статей в привязках начальных карточек
+
+Revision ID: 0004
+Revises: 0003
+
+Цитата в выдаче берётся из пункта, указанного в привязке. В базах, заполненных до появления
+поля `clause`, начальные карточки остались без него — дописываем пункт там, где его ещё нет.
+"""
+from alembic import op
+import sqlalchemy as sa
+
+
+revision = '0004'
+down_revision = '0003'
+branch_labels = None
+depends_on = None
+
+CLAUSES = {
+    ("fed-housing-right", "159-FZ", "8"): "1",
+    ("fed-social-stipend", "159-FZ", "6"): "3",
+    ("fed-unemployment-benefit", "565-FZ", "47"): "3",
+    ("fed-unemployment-benefit", "159-FZ", "9"): "1",
+    ("fed-housing-payment", "159-FZ", "8.1"): "1",
+    ("fed-graduation-allowance", "159-FZ", "6"): "7",
+    ("fed-free-legal-aid", "324-FZ", "20"): "1",
+}
+
+measures = sa.table("measures", sa.column("id", sa.String), sa.column("payload", sa.JSON))
+
+
+def _rewrite(change) -> None:
+    conn = op.get_bind()
+    ids = sorted({card_id for card_id, _, _ in CLAUSES})
+    for card_id, payload in conn.execute(sa.select(measures.c.id, measures.c.payload).where(measures.c.id.in_(ids))):
+        refs = [dict(r) for r in payload.get("legal_refs", [])]
+        changed = False
+        for ref in refs:
+            clause = CLAUSES.get((card_id, ref.get("act_id"), ref.get("article")))
+            changed = change(ref, clause) or changed
+        if changed:
+            conn.execute(sa.update(measures).where(measures.c.id == card_id)
+                         .values(payload={**payload, "legal_refs": refs}))
+
+
+def upgrade() -> None:
+    def add(ref, clause):
+        if clause and not ref.get("clause"):
+            ref["clause"] = clause
+            return True
+        return False
+    _rewrite(add)
+
+
+def downgrade() -> None:
+    def drop(ref, clause):
+        if clause and ref.get("clause") == clause:
+            ref["clause"] = None
+            return True
+        return False
+    _rewrite(drop)
