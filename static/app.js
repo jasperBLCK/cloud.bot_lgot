@@ -1767,9 +1767,28 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
   }).observe(backdrop, { attributes: true, attributeFilter: ["class"] });
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
   const open = [...document.querySelectorAll(".modal-backdrop.open")].pop();
-  if (open) open.classList.remove("open");
+  if (!open) return;
+  if (e.key === "Escape") {
+    open.classList.remove("open");
+    return;
+  }
+  if (e.key !== "Tab") return;
+  // Tab не выходит за пределы открытого окна
+  const items = [...open.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]")].filter(
+    (el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length
+  );
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const inside = open.contains(document.activeElement);
+  if (e.shiftKey && (!inside || document.activeElement === first)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+    e.preventDefault();
+    first.focus();
+  }
 });
 
 // Init

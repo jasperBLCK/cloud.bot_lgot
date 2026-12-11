@@ -2292,3 +2292,10 @@ input[type="radio"]:checked {
     text-decoration: none;
   }
 }
+
+/* На очень низких экранах заголовок окна прокручивается вместе с текстом */
+@media (max-height: 520px) {
+  .modal-header {
+    position: static;
+  }
+}
