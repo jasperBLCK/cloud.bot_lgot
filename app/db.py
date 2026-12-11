@@ -73,6 +73,17 @@ event_counters = Table(
     Column("count", Integer, nullable=False, default=0),
 )
 
+# Карта спроса: только суточные счётчики с ключами из закрытых словарей (см. app/demand.py).
+demand_counters = Table(
+    "demand_counters",
+    metadata,
+    Column("day", String(10), primary_key=True),
+    Column("metric", String(20), primary_key=True),
+    Column("key", String(120), primary_key=True),
+    Column("detail", String(40), primary_key=True, default=""),
+    Column("count", Integer, nullable=False, default=0),
+)
+
 error_reports = Table(
     "error_reports",
     metadata,

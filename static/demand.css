@@ -1,0 +1,19 @@
+/* Карта спроса: только раскладка. Цвета, шрифты и кнопки наследуются от общего оформления. */
+#demand-map { margin-bottom: 24px; }
+#demand-map .demand-synthetic { border: 2px dashed #b45309; background: #fffbeb; color: #7c2d12; padding: 10px 14px; border-radius: 8px; }
+#demand-map .demand-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+#demand-map .demand-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; padding: 0; }
+#demand-map .demand-totals div { border: 1px solid currentColor; border-color: rgba(128, 128, 128, .35); border-radius: 8px; padding: 8px 12px; }
+#demand-map .demand-totals dt { font-size: 12px; opacity: .75; }
+#demand-map .demand-totals dd { margin: 0; font-size: 22px; font-weight: 700; }
+#demand-map .demand-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; padding: 0; list-style: none; }
+#demand-map .demand-insights li { border-left: 4px solid #2563eb; background: rgba(37, 99, 235, .06); padding: 10px 12px; border-radius: 6px; }
+#demand-map .demand-insights h4 { margin: 0 0 4px; }
+#demand-map .demand-insights p { margin: 4px 0; font-size: 13px; }
+#demand-map .demand-scroll { overflow-x: auto; }
+#demand-map table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#demand-map th, #demand-map td { text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(128, 128, 128, .25); vertical-align: top; }
+#demand-map td.num, #demand-map th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#demand-map meter { width: 110px; vertical-align: middle; }
+#demand-map .demand-hidden { opacity: .6; cursor: help; }
+#demand-map .demand-note { font-size: 12px; opacity: .8; }
