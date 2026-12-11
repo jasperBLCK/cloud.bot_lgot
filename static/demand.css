@@ -1,19 +1,20 @@
-/* Карта спроса: только раскладка. Цвета, шрифты и кнопки наследуются от общего оформления. */
-#demand-map { margin-bottom: 24px; }
-#demand-map .demand-synthetic { border: 2px dashed #b45309; background: #fffbeb; color: #7c2d12; padding: 10px 14px; border-radius: 8px; }
-#demand-map .demand-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
-#demand-map .demand-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; padding: 0; }
-#demand-map .demand-totals div { border: 1px solid currentColor; border-color: rgba(128, 128, 128, .35); border-radius: 8px; padding: 8px 12px; }
-#demand-map .demand-totals dt { font-size: 12px; opacity: .75; }
-#demand-map .demand-totals dd { margin: 0; font-size: 22px; font-weight: 700; }
-#demand-map .demand-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; padding: 0; list-style: none; }
-#demand-map .demand-insights li { border-left: 4px solid #2563eb; background: rgba(37, 99, 235, .06); padding: 10px 12px; border-radius: 6px; }
-#demand-map .demand-insights h4 { margin: 0 0 4px; }
-#demand-map .demand-insights p { margin: 4px 0; font-size: 13px; }
+/* Карта спроса: раскладка на токенах общего оформления (static/ui.css). */
+#demand-map { margin-bottom: var(--space-7); }
+#demand-map .demand-synthetic { background: var(--warn-soft); color: var(--warn); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); }
+#demand-map .demand-controls { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin: var(--space-4) 0; font-size: var(--text-sm); }
+#demand-map .demand-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); margin: var(--space-4) 0; padding: 0; }
+#demand-map .demand-totals div { background: var(--mist); border-radius: var(--radius-md); padding: var(--space-4); }
+#demand-map .demand-totals dt { font-size: var(--text-xs); color: var(--graphite); }
+#demand-map .demand-totals dd { margin: var(--space-1) 0 0; font-size: var(--text-xl); font-weight: 600; letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; }
+#demand-map .demand-insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-3); padding: 0; list-style: none; }
+#demand-map .demand-insights li { background: var(--accent-soft); padding: var(--space-4); border-radius: var(--radius-md); }
+#demand-map .demand-insights h4 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
+#demand-map .demand-insights p { margin: var(--space-1) 0; font-size: var(--text-sm); }
 #demand-map .demand-scroll { overflow-x: auto; }
-#demand-map table { border-collapse: collapse; width: 100%; font-size: 13px; }
-#demand-map th, #demand-map td { text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(128, 128, 128, .25); vertical-align: top; }
+#demand-map table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
+#demand-map th { font-weight: 500; color: var(--graphite); font-size: var(--text-xs); }
+#demand-map th, #demand-map td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: top; }
 #demand-map td.num, #demand-map th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#demand-map meter { width: 110px; vertical-align: middle; }
-#demand-map .demand-hidden { opacity: .6; cursor: help; }
-#demand-map .demand-note { font-size: 12px; opacity: .8; }
+#demand-map meter { width: 110px; height: 8px; vertical-align: middle; accent-color: var(--accent); }
+#demand-map .demand-hidden { color: var(--graphite); cursor: help; }
+#demand-map .demand-note { font-size: var(--text-xs); color: var(--graphite); }
