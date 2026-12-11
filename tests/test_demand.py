@@ -197,6 +197,19 @@ def test_lost_impressions_are_split_by_reason_and_archived_card_is_not_called_re
     assert all("возвращена" not in i["action"] for i in report["insights"])
 
 
+def test_reason_breakdown_does_not_reveal_a_hidden_card_total():
+    rows = [("2026-12-10", "survey", "total", "", 60), ("2026-12-10", "lost", "fed-housing-right", "law_changed", 3),
+            ("2026-12-10", "lost", "fed-social-stipend", "law_changed", 20),
+            ("2026-12-10", "lost", "fed-free-legal-aid", "law_changed", 50)]
+    report = build_report(rows, _load_seed(), 30, date(2026, 12, 10))
+    cards = {m["id"]: m for m in report["measures"]}
+    # редкая ячейка скрыта вместе с наименьшей соседней; разбивка по причинам не должна выдать ни одну из них
+    for card in ("fed-housing-right", "fed-social-stipend"):
+        assert cards[card]["lost"] is None and set(cards[card]["lost_reasons"].values()) == {None}
+    assert cards["fed-free-legal-aid"]["lost_reasons"]["law_changed"] == 50 and report["totals"]["lost_impressions"] == 73
+    assert "20" not in str([i for i in report["insights"] if i["kind"] == "lost_impressions"])
+
+
 def test_periods_cannot_be_subtracted_down_to_one_day():
     assert [clamp_days(d) for d in (-3, 1, 7, 8, 18, 19, 30, 31, 60, 61, 500)] == [7, 7, 7, 7, 7, 30, 30, 30, 30, 90, 90]
     client, _ = make_client()
