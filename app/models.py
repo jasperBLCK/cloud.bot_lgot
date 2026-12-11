@@ -236,9 +236,19 @@ class PlanSelection(BaseModel):
 
 
 class DocumentUse(BaseModel):
+    key: str
     name: str
     measure_ids: list[str] = Field(default_factory=list)
     confirm_first: bool = True
+
+
+class ReadinessInput(PlanSelection):
+    states: dict[str, Literal["ready", "missing", "unsure"]] = Field(default_factory=dict, max_length=300)
+
+
+class SimulationInput(BaseModel, extra="forbid"):
+    before: SurveyInput
+    after: SurveyInput
 
 
 class SelectedPlan(BaseModel):

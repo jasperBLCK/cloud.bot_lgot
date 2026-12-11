@@ -1,4 +1,6 @@
-from app.models import DocumentUse, EvaluationResponse, SelectedPlan
+from hashlib import sha256
+
+from app.models import DocumentUse, EvaluationResponse, ReadinessInput, SelectedPlan
 
 
 def prepare_visits(result: EvaluationResponse) -> SelectedPlan:
@@ -7,7 +9,8 @@ def prepare_visits(result: EvaluationResponse) -> SelectedPlan:
     documents: dict[str, DocumentUse] = {}
     for item in items:
         for name in item.measure.documents:
-            doc = documents.setdefault(name, DocumentUse(name=name))
+            key = sha256(name.encode("utf-8")).hexdigest()[:24]
+            doc = documents.setdefault(name, DocumentUse(name=name, key=key))
             if item.measure.id not in doc.measure_ids:
                 doc.measure_ids.append(item.measure.id)
             if item.match_level == "matched":
@@ -38,3 +41,21 @@ def prepare_visits(result: EvaluationResponse) -> SelectedPlan:
     return SelectedPlan(disclaimer=result.disclaimer, date=result.audit.evaluation_date, action_plan=plan,
                         first_visit=plan.steps[0].where if plan.steps else None,
                         documents=list(documents.values()), memo="\n".join(lines))
+
+
+def readiness(plan: SelectedPlan, request: ReadinessInput) -> dict:
+    if request.states.keys() - {doc.key for doc in plan.documents}:
+        raise ValueError("Список изменился. Получите план заново.")
+    groups = {"ready": [], "prepare": [], "clarify": []}
+    for doc in plan.documents:
+        state = request.states.get(doc.key, "missing")
+        if state == "ready":
+            groups["ready"].append(doc)
+        elif doc.confirm_first or state == "unsure":
+            groups["clarify"].append(doc)
+        else:
+            groups["prepare"].append(doc)
+    return {
+        **groups, "total": len(plan.documents), "ready_count": len(groups["ready"]),
+        "notice": "Это отметки по списку, а не проверка документов или прогноз назначения. Перечень уточните при обращении.",
+    }
