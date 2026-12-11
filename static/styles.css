@@ -10,7 +10,7 @@
   --signal:var(--ice);--signal-soft:var(--warning-bg);--danger-soft:var(--danger-bg);
   --info-soft:var(--info-bg);--success-soft:var(--success-bg);--route:var(--action);--route-text:var(--brand);
   --body:"Golos Text",Arial,sans-serif;--display:var(--body);
-  --r-sm:10px;--r-md:16px;--r-lg:24px;--focus:var(--brand);--gutter:clamp(16px,3vw,40px);--bar:76px;
+  --r-sm:10px;--r-md:16px;--r-lg:24px;--focus:var(--brand);--gutter:clamp(16px,3vw,40px);--bar:76px;--reading:min(1512px,90vw);
   --ease:cubic-bezier(.16,1,.3,1);--shadow:0 12px 42px #0815291c,0 2px 6px #08152908
 }
 html[data-theme=dark]{
@@ -81,7 +81,7 @@ textarea{resize:vertical}
 .tab-panel.active{display:block}
 #main{min-height:calc(100svh - var(--bar) - 145px)}
 .footer,.signature{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.footer{width:calc(100% - var(--gutter)*2);margin:auto;border-top:1px solid var(--line);padding-block:32px 48px;font-size:.875rem;gap:8px 24px;color:var(--muted)}
+.footer{width:var(--reading);margin:auto;border-top:1px solid var(--line);padding-block:32px 48px;font-size:.875rem;gap:8px 24px;color:var(--muted)}
 .signature{margin-right:auto;flex-wrap:nowrap}
 .footer .link-btn{color:var(--muted)}
 .footer .link-btn:hover{color:var(--brand)}
@@ -150,6 +150,7 @@ body:has(.modal-backdrop.open){overflow:hidden}
 .error-box select{margin-block:8px}
 @keyframes reveal{from{transform:translateY(14px);opacity:0}}
 @keyframes fade{from{opacity:0}}
+@media(max-width:1024px){:root{--reading:calc(100% - var(--gutter)*2)}}
 @media(max-width:940px),(max-width:1170px) and (min-resolution:2dppx){
   .nav-tabs{display:none}
 

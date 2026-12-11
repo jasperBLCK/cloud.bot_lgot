@@ -102,6 +102,29 @@ function glassRenderer(canvas, full = false) {
   };
 }
 
+// Two-stage smoothing keeps the surface moving when the pointer abruptly stops.
+function orbitMotion() {
+  let previous=null, step=0, sx=0, sy=0;
+  return {
+    x:0,y:0,time:0,tx:0,ty:0,
+    pause(){ previous=null; step=0; },
+    reset(){ this.pause(); this.time=this.x=this.y=this.tx=this.ty=sx=sy=0; },
+    advance(now){
+      if(previous!==null){
+        const dt=Math.max(0, Math.min(.05,(now-previous)/1000));
+        step=step?step+.25*(dt-step):dt;
+        this.time+=step*1.16;
+        const follow=1-Math.exp(-step*9);
+        sx+=(this.tx-sx)*follow;
+        sy+=(this.ty-sy)*follow;
+        this.x+=(sx-this.x)*follow;
+        this.y+=(sy-this.y)*follow;
+      }
+      previous=now;
+    }
+  };
+}
+
 // The upper hemisphere is the only visible part on wide screens.
 function mountOrbit(stage) {
   const globe=stage.querySelector('.globe');
@@ -110,58 +133,84 @@ function mountOrbit(stage) {
   const root=document.documentElement;
   const controller=new AbortController();
   const options={signal:controller.signal};
-  let renderer=null, frame=0, previous=0, time=0, visible=false, paused=false;
-  let x=0,y=0,tx=0,ty=0;
+  let renderer=null, worker=null, frame=0, visible=false, paused=false;
+  const motion=orbitMotion();
   let reduced=root.dataset.motion==='reduce';
   const compact=matchMedia("(max-width:740px)");
   const lowPower=matchMedia('(pointer:coarse)').matches;
-  try {renderer=glassRenderer(canvas)} catch { /* poster remains visible */ }
+
   const pieces=[...globe.querySelectorAll('.topic')];
-  const resize=()=>{
-    if(!renderer)return draw();
-    const w=canvas.clientWidth;
-    if(!w)return;
-    canvas.width=Math.round(Math.min(w*devicePixelRatio,lowPower?860:1460));
-    canvas.height=Math.round(canvas.width*canvas.clientHeight/w);
+  const wideAngles=pieces.map(piece=>Number(piece.dataset.angle));
+  const narrowAngles=[-28,28,-151,151];
+  let radius=0, angles=wideAngles, dark=root.dataset.theme==='dark';
+  // With OffscreenCanvas the GL loop runs independently of form rendering and scrolling.
+  function poster(){
+    worker?.terminate();
+    worker=null;
+    renderer=null;
+    globe.classList.remove('rendered');
+  }
+  try {
+    if(window.Worker && canvas.transferControlToOffscreen && window.OffscreenCanvas) {
+      worker=new Worker('/static/orb-worker.js');
+      worker.onmessage=({data})=>{
+        if(data==='ready')globe.classList.add('rendered');
+        else if(data==='lost')poster();
+      };
+      worker.onerror=poster;
+      const surface=canvas.transferControlToOffscreen();
+      worker.postMessage({surface,dark},[surface]);
+    } else {
+      renderer=glassRenderer(canvas);
+      globe.classList.toggle('rendered',!!renderer);
+    }
+  } catch { poster(); }
+  function resize(){
+    const width=canvas.clientWidth;
+    if(!width)return;
+    radius=width/2;
+    angles=compact.matches?narrowAngles:wideAngles;
+    if(renderer||worker){
+      const w=Math.round(Math.min(width*devicePixelRatio,lowPower?860:1400));
+      const h=Math.round(w*canvas.clientHeight/width);
+      if(worker) worker.postMessage({w,h});
+      else if(canvas.width!==w || canvas.height!==h) {
+        canvas.width=w;
+        canvas.height=h;
+      }
+    }
     draw();
-  };
+  }
   function draw(){
-    renderer?.draw(time,x,y,root.dataset.theme==='dark');
-    globe.classList.toggle('rendered',!!renderer);
+    const {time,x,y}=motion;
+    renderer?.draw(time,x,y,dark);
     pieces.forEach((piece,i)=>{
-      const angle = compact.matches ? [-28,28,-151,151][i] : Number(piece.dataset.angle);
-      const phi = angle + (reduced?0:1.75*Math.sin(.51*time+i*1.52)+x*1.9);
-      const a = phi * Math.PI/180;
-      piece.style.left=(50+50*Math.sin(a))+'%';
-      piece.style.top=(50-50*Math.cos(a))+'%';
-      piece.style.setProperty('--tilt', (reduced?0:3*Math.sin(time*.6+i)+y*4)+'deg');
+      const phi=angles[i]+(reduced?0:1.75*Math.sin(.51*time+i*1.52)+x*1.9);
+      const a=phi*Math.PI/180;
+      const tilt=reduced?0:3*Math.sin(time*.6+i)+y*4;
+      piece.style.transform=`translate3d(${radius*Math.sin(a)}px,${-radius*Math.cos(a)}px,0) rotate(${tilt}deg)`;
     });
   }
   function tick(now){
-    if (!previous || now-previous>=1000/(lowPower?24:35)-1) {
-      const dt=Math.min(.09,(now-previous)/1000);
-      previous=now;
-      time+=dt;
-      x+=(tx-x)*(1-Math.exp(-dt*5));
-      y+=(ty-y)*(1-Math.exp(-dt*5));
-      draw();
-    }
+    motion.advance(now);
+    draw();
     frame=requestAnimationFrame(tick);
   }
   function resume(){
     cancelAnimationFrame(frame);
-    previous=0;
-    if(!document.hidden && visible && !reduced && !paused && !document.querySelector('.modal-backdrop.open')) {
-      frame=requestAnimationFrame(tick);
-    }
+    motion.pause();
+    const running=!document.hidden && visible && !reduced && !paused && !document.querySelector('.modal-backdrop.open');
+    worker?.postMessage({running,dark,reduced});
+    if(running)frame=requestAnimationFrame(tick);
   }
   function update(){
     reduced=root.dataset.motion==='reduce';
+    dark=root.dataset.theme==='dark';
     toggle.hidden=reduced;
     toggle.setAttribute('aria-label',paused?'Включить анимацию':'Приостановить анимацию');
     toggle.title=toggle.getAttribute('aria-label');
     toggle.innerHTML=icon(paused?'play':'pause');
-    if(reduced)time=x=y=tx=ty=0;
+    if(reduced)motion.reset();
     draw();
     resume();
   }
@@ -169,14 +218,18 @@ function mountOrbit(stage) {
   stage.addEventListener('pointermove',ev=>{
     if(paused || reduced || ev.pointerType==='touch')return;
     const rect=stage.getBoundingClientRect();
-    tx=2*(ev.clientX-rect.left)/rect.width-1;
-    ty=2*(ev.clientY-rect.top)/rect.height-1;
+    motion.tx=2*(ev.clientX-rect.left)/rect.width-1;
+    motion.ty=2*(ev.clientY-rect.top)/rect.height-1;
+    worker?.postMessage({tx:motion.tx,ty:motion.ty});
   },options);
-  stage.addEventListener('pointerleave',()=>tx=ty=0,options);
-  canvas.addEventListener('webglcontextlost',()=>{renderer=null;globe.classList.remove('rendered')},options);
+  stage.addEventListener('pointerleave',()=>{
+    motion.tx=motion.ty=0;
+    worker?.postMessage({tx:0,ty:0});
+  },options);
+  canvas.addEventListener('webglcontextlost',poster,options);
   document.addEventListener('visibilitychange',resume,options);
   window.addEventListener('displaychange',update,options);
-  compact.addEventListener("change",draw,options);
+  compact.addEventListener("change",resize,options);
   const sizes=new ResizeObserver(resize);
   sizes.observe(canvas);
   const observation=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;resume()});
@@ -188,6 +241,7 @@ function mountOrbit(stage) {
     changes.disconnect();
     sizes.disconnect();
     observation.disconnect();
+    worker?.terminate();
     renderer?.destroy();
   });
   changes.observe(byId('nav-root'),{childList:true});
