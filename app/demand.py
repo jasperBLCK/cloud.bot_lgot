@@ -6,7 +6,7 @@
   (регион из перечня субъектов РФ, идентификатор карточки, имя вопроса анкеты, тип ответа);
 * свободный текст, значения ответов, сочетания ответов, идентификаторы человека или сессии,
   адреса и время запроса не сохраняются;
-* в отчёте ячейки меньше MIN_CELL не показываются, а период не бывает короче MIN_DAYS дней.
+* в отчёте ячейки меньше MIN_CELL не показываются, а период берётся только из PERIODS.
 """
 from __future__ import annotations
 
@@ -25,8 +25,7 @@ from app.models import EvaluationResponse, Measure, SurveyInput
 log = logging.getLogger("navigator")
 
 MIN_CELL = 5      # ячейка меньше этого числа в отчёте скрывается
-MIN_DAYS = 7      # самый короткий период отчёта
-MAX_DAYS = 90
+PERIODS = (7, 30, 90)
 MIN_BASE = 30     # меньше этого числа расчётов выводы по долям не делаются
 
 Key = tuple[str, str, str]            # (metric, key, detail)
@@ -314,7 +313,8 @@ class DemandMap:
 
 
 def clamp_days(days: int) -> int:
-    return max(MIN_DAYS, min(MAX_DAYS, int(days)))
+    """Период — только из PERIODS. Иначе отчёты за N и N+1 дней вычитанием дали бы счётчики одного дня."""
+    return min(PERIODS, key=lambda p: (abs(p - int(days)), p))
 
 
 # --- защита малых чисел ---
@@ -444,10 +444,11 @@ def build_report(rows: list[Row], measures: list[Measure], days: int, today: dat
         views = one(g("card", c, "viewed"), k)
         causes = sorted(({"field": f, "label": CAUSE_LABELS[f], "n": n}
                          for f, n in cause_by_card[c].items() if n), key=lambda x: -x["n"])
-        lost_reason = next((r for r in LOST_REASONS if g("lost", c, r)), None)
+        lost_reasons = mask({r: g("lost", c, r) for r in LOST_REASONS}, k)
+        visible = bool(m and m.status == "published" and m.legal_state == "ok" and not is_expired(m, today))
         row = {
             "id": c, "title": m.title if m else c, "scope": m.scope if m else None,
-            "hidden_now": bool(m and m.status == "published" and (m.legal_state != "ok" or is_expired(m, today))),
+            "hidden_now": not visible, "published": bool(m and m.status == "published"),
             "shown": one(shown_raw, k), **parts,
             "clarify_share": _share(parts["clarify"], one(shown_raw, k)),
             "causes": causes,
@@ -457,7 +458,8 @@ def build_report(rows: list[Row], measures: list[Measure], days: int, today: dat
             "report_reasons": sorted(({"reason": r, "label": REPORT_REASONS[r], "n": n}
                                       for r, n in reports.items() if n), key=lambda x: -x["n"]),
             "report_rate": _share(one(reports_total_raw, k), views),
-            "lost": lost_by_card[c], "lost_reason": lost_reason if lost_by_card[c] else None,
+            "lost": lost_by_card[c], "lost_reasons": lost_reasons,
+            "lost_reason": max(LOST_REASONS, key=lambda r: g("lost", c, r)) if lost_by_card[c] else None,
         }
         if any(row[f] != 0 for f in ("shown", "views", "reports", "lost")):
             measure_rows.append(row)
@@ -481,7 +483,7 @@ def build_report(rows: list[Row], measures: list[Measure], days: int, today: dat
             "not_stored": "Сами ответы и их сочетания, свободный текст, идентификаторы человека или сессии, "
                           "IP-адреса, время запроса.",
             "small_numbers": f"Числа меньше {k} скрыты и не восстанавливаются вычитанием из итога; "
-                             f"период не короче {MIN_DAYS} дней.",
+                             f"период отчёта — только {', '.join(map(str, PERIODS))} дней.",
             "counting": "Считаются расчёты, а не люди: если человек изменил ответ или открыл страницу заново, "
                         "расчёт учитывается ещё раз.",
         },
@@ -517,16 +519,21 @@ def build_insights(report: dict[str, Any]) -> list[dict[str, Any]]:
 
     for reason, title in (("law_changed", "Карточка снята после изменения закона, а её ждут"),
                           ("review_overdue", "Карточка скрыта из-за просроченной проверки, а её ждут")):
-        lost = [m for m in report["measures"] if m["lost"] and m["lost_reason"] == reason]
+        lost = [m for m in report["measures"] if m["lost"] and m["lost_reasons"][reason]]
         if not lost:
             continue
-        top = max(lost, key=lambda m: m["lost"])
+        top = max(lost, key=lambda m: m["lost_reasons"][reason])
+        if not top["hidden_now"]:
+            action = "Карточка уже возвращена. Чем быстрее проверка после изменения закона, тем меньше потерь."
+        elif top["published"]:
+            action = "Проверить эту карточку первой и вернуть в выдачу."
+        else:
+            action = "Карточка снята с публикации. Решить, чем закрыть этот запрос."
         out.append({
             "kind": "lost_impressions", "title": title,
-            "evidence": f"«{top['title']}»: {_num(top['lost'])} раз за {days} дн. человек подходил под условия, "
+            "evidence": f"«{top['title']}»: {_num(top['lost_reasons'][reason])} раз за {days} дн. человек подходил под условия, "
                         "но карточку не увидел.",
-            "action": "Проверить эту карточку первой и вернуть в выдачу." if top["hidden_now"]
-                      else "Карточка уже возвращена. Чем быстрее проверка после изменения закона, тем меньше потерь.",
+            "action": action,
             "target": top["id"],
         })
 

@@ -7,7 +7,7 @@ from sqlalchemy import inspect, select
 
 from app import db
 from app.demand import (
-    _CARD_VOCAB, _VOCAB, FIELDS, MIN_BASE, MIN_CELL, DemandMap, build_report, clarify_causes, mask,
+    _CARD_VOCAB, _VOCAB, FIELDS, MIN_BASE, MIN_CELL, DemandMap, build_report, clamp_days, clarify_causes, mask,
     normalize_region, observe,
 )
 from app.engine import evaluate_measures
@@ -176,6 +176,31 @@ def test_lost_impressions_after_law_change():
     assert report["totals"]["hold_affected"] == 35
     assert any(i["kind"] == "lost_impressions" and i["target"] in [h["id"] for h in held]
                for i in report["insights"])
+
+
+def test_lost_impressions_are_split_by_reason_and_archived_card_is_not_called_restored():
+    measures = _load_seed()
+    card = "fed-housing-right"
+    rows = [("2026-12-10", "survey", "total", "", 60), ("2026-12-01", "lost", card, "law_changed", 8),
+            ("2026-12-09", "lost", card, "review_overdue", 40)]
+    report = build_report(rows, measures, 30, date(2026, 12, 10))
+    row = next(m for m in report["measures"] if m["id"] == card)
+    assert row["lost"] == 48 and row["lost_reasons"] == {"law_changed": 8, "review_overdue": 40}
+    by_title = {i["title"]: i for i in report["insights"] if i["kind"] == "lost_impressions"}
+    assert "8 раз" in by_title["Карточка снята после изменения закона, а её ждут"]["evidence"]
+    assert "40 раз" in by_title["Карточка скрыта из-за просроченной проверки, а её ждут"]["evidence"]
+
+    archived = [m.model_copy(update={"status": "archived"}) if m.id == card else m for m in measures]
+    report = build_report(rows, archived, 30, date(2026, 12, 10))
+    row = next(m for m in report["measures"] if m["id"] == card)
+    assert row["hidden_now"] and not row["published"]
+    assert all("возвращена" not in i["action"] for i in report["insights"])
+
+
+def test_periods_cannot_be_subtracted_down_to_one_day():
+    assert [clamp_days(d) for d in (-3, 1, 7, 8, 18, 19, 30, 31, 60, 61, 500)] == [7, 7, 7, 7, 7, 30, 30, 30, 30, 90, 90]
+    client, _ = make_client()
+    assert {live(client, d)["period"]["days"] for d in range(1, 120)} == {7, 30, 90}
 
 
 def test_period_is_never_shorter_than_a_week_and_old_days_drop_out():
