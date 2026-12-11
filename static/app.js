@@ -669,22 +669,26 @@ function renderStep(step, idx, isFirstTodo) {
   const regNotes = [...new Set(step.items.map(it => it.registration_note).filter(Boolean))];
   const items = allItems(lastEval);
   const category = items.find(it=>it.measure.id===step.items[0]?.measure_id)?.measure.category;
+  const topic = step.where.startsWith("Приёмная комиссия колледжа") ? "Колледж" :
+    ({"Правовая помощь":"Юрист","Повседневные расходы":"Расходы"})[category] || category || "Визит";
   const glass = Math.max(0,topics.findIndex(([title])=>title===category));
+  const label = `Визит ${idx+1}. ${topic}. ${step.where}${done?". Завершён":""}`;
   return `
     <li class="step${done ? " step-done" : ""}${open ? " step-open" : ""}${isFirstTodo ? " step-first" : ""}">
-      <button class="step-toggle" data-toggle-step="${idx}" aria-controls="step-${idx}" aria-expanded="${open}">
+      <button class="step-toggle no-print" data-toggle-step="${idx}" aria-controls="step-${idx}" aria-expanded="${open}"
+              aria-label="${escapeHtml(label)}" title="${escapeHtml(step.where)}">
         <span class="step-num" aria-hidden="true">${done?icon('check'):idx+1}</span>
-        <span>
-          <span class="step-flag">${isFirstTodo?"С этого можно начать":done?"Визит завершён":`Шаг ${idx+1}`}</span>
-          <span class="step-where">${escapeHtml(step.where)}</span>
-          <span class="step-meta">${step.items.length} ${pluralRu(step.items.length, "мера", "меры", "мер")} · ${step.needs_clarification?"Уточните условия":"Совпадение по ответам"}</span>
-        </span>
-        <img src="/static/img/glass-${glass}.webp" width="96" height="96" alt="">
-        ${icon('down')}
+        <img src="/static/img/glass-${glass}.webp" width="80" height="80" alt="">
+        <span>${escapeHtml(topic)}</span>
       </button>
-      <div class="step-body" id="step-${idx}">
+      <div class="step-body" id="step-${idx}" role="region" aria-label="${escapeHtml(label)}">
+        <div class="step-flag">${icon("pin")} Визит ${idx+1} · ${step.needs_clarification?"Уточните условия":"Совпало по ответам"}</div>
+        <h3 class="step-where">${escapeHtml(step.where)}</h3>
         <p>${escapeHtml(step.first_action)}</p>
-        <button class="btn btn-primary prepare no-print" data-visit="${idx}">${icon("chat")} Подготовиться к визиту</button>
+        <div class="step-actions no-print">
+          <button class="btn btn-primary prepare" data-visit="${idx}">${icon("chat")} Подготовиться к визиту</button>
+          <label class="done-toggle"><input type="checkbox" data-done="${idx}"${done ? " checked" : ""}> <span>Визит завершён</span></label>
+        </div>
         ${step.documents.length ? `<div class="step-section">
           <h3>Возьмите с собой <span data-doc-count="${idx}">${countedDocs(step.documents)} из ${step.documents.length}</span></h3>
           ${renderDocList(step.documents, null, step)}
@@ -709,7 +713,6 @@ function renderStep(step, idx, isFirstTodo) {
           <ul>${[...regNotes, ...clarify].map(c=>`<li>${escapeHtml(c)}</li>`).join("")}</ul>
         </div>` : ""}
         <p class="print-only">Что можно сказать. ${escapeHtml(phraseFor(step))}</p>
-        <label class="done-toggle no-print"><input type="checkbox" data-done="${idx}"${done ? " checked" : ""}> <span>Визит завершён</span></label>
       </div>
     </li>`;
 }
@@ -747,7 +750,7 @@ function renderAnswers() {
           (s) => `
           <li>
             <div><span class="answer-q">${escapeHtml(s.short)}</span><span class="answer-a${isSoft(s.key) ? " answer-soft" : ""}">${escapeHtml(formatAnswer(s.key, survey[s.key]))}</span></div>
-            <button class="link-btn" data-edit="${s.key}" aria-label="Изменить ответ: ${escapeHtml(s.short)}">Изменить</button>
+            <button class="link-btn" data-edit="${s.key}" aria-label="Изменить ответ: ${escapeHtml(s.short)}" title="Изменить ответ">${icon("next")}</button>
           </li>`
         ).join("")}
       </ul>
@@ -804,18 +807,22 @@ function renderPlan() {
   const matched=data.matched.length;
   const clarify=data.needs_clarification.length;
   const summary = total ? [
-    `${steps.length} ${pluralRu(steps.length,"место","места","мест")} для обращения.`,
-    matched?`${matched} ${pluralRu(matched, "мера подходит", "меры подходят", "мер подходят")} по ответам.`:"",
-    clarify?`Для ${clarify} ${pluralRu(clarify, "меры", "мер", "мер")} нужно уточнить условия.`:"",
-  ].filter(Boolean).join(" ") : "По вашим ответам подходящих мер в базе не нашлось.";
+    matched?`${matched} ${pluralRu(matched, "совпадение", "совпадения", "совпадений")} по ответам`:"",
+    clarify?`Уточнить ${clarify} ${pluralRu(clarify, "меру", "меры", "мер")}`:"",
+  ].filter(Boolean).join(" · ") : "По вашим ответам подходящих мер в базе не нашлось.";
 
   const nearest = plan.deadlines.find((d) => d.kind === "age_limit");
-  const nearestHtml = nearest
-    ? `<button class="next-deadline next-deadline-${nearest.urgency} no-print" data-action="goto-deadlines">
-        <span class="next-deadline-when">${icon("clock")} <span>${escapeHtml(deadlineBadge(nearest))}</span></span>
-        <span class="next-deadline-what">Возрастной ориентир · ${escapeHtml(nearest.title)}${nearest.needs_clarification?" · Уточните условия":""}</span>
-      </button>`
-    : "";
+  const showTiming = navRoot().querySelector(".plan-timing")?.open || nearest?.urgency==="now";
+  const deadlines = total || plan.deadlines.length ? renderDeadlines(plan) : "";
+  const timing = nearest
+    ? `<details class="plan-timing" ${showTiming?"open":""}>
+        <summary class="next-deadline next-deadline-${nearest.urgency} no-print">
+          <span class="next-deadline-when">${icon("clock")} <span>${escapeHtml(deadlineBadge(nearest))}</span>${icon("down")}</span>
+          <span class="next-deadline-what">Возрастной ориентир · ${escapeHtml(nearest.title)}${nearest.needs_clarification?" · Уточните условия":""}</span>
+        </summary>
+        ${deadlines}
+      </details>`
+    : deadlines;
 
   byId("matches-list").innerHTML=allItems(data).map(item=>`
     <button class="catalog-row" data-result="${escapeHtml(item.measure.id)}">
@@ -823,7 +830,9 @@ function renderPlan() {
       <strong>${escapeHtml(item.measure.title)}</strong><small>${escapeHtml(item.missing_or_clarify[0] || item.reasons.at(-1))}</small></span>${icon("next")}
     </button>`).join("");
   const a = data.audit;
-  takeEnter();
+  const previous = navRoot().querySelector(".step-list");
+  const changedVisit = previous ? steps.findIndex((s,i)=>previous.children[i]?.classList.contains("step-done") !== stepDone(s)) : -1;
+  const initial = takeEnter()==="plan";
   navRoot().innerHTML = `
     <div class="plan">
       <div class="plan-head">
@@ -833,9 +842,9 @@ function renderPlan() {
           <p class="plan-summary">${escapeHtml(summary)}</p>
         </div>
         <div class="plan-actions no-print">
-          <button class="btn" data-action="answers">Изменить ответы</button>
-          ${total?`<button class="btn" data-action="print">Сохранить в PDF</button>
-          <button class="btn btn-primary" data-action="share-open" aria-expanded="false" aria-controls="share-box">Показать наставнику ${icon("arrow")}</button>`:''}
+          <button class="text-btn" data-action="answers" title="Изменить ответы" aria-label="Изменить ответы">${icon('adjust')} <span>Изменить ответы</span></button>
+          ${total?`<button class="text-btn" data-action="print" aria-label="Сохранить в PDF" title="Сохранить в PDF">${icon('downArrow')} PDF</button>
+          <button class="btn btn-sm" data-action="share-open" aria-expanded="false" aria-controls="share-box" aria-label="Показать наставнику" title="Показать наставнику"><span>Показать наставнику</span> ${icon("diagonal")}</button>`:''}
         </div></div>
         ${allItems(data).some(i=>i.measure.is_demo)?'<p class="demo-warning">Демо · Карточки ждут проверки экспертом фонда. Назначение не гарантировано.</p>':''}
         ${total?`
@@ -854,15 +863,14 @@ function renderPlan() {
         }
         ${notices}
         ${refine}
-        ${renderFollowUps(data)}
       </div>
       <div class="plan-toolbar no-print">
-        ${total?`<button class="text-btn" data-dialog="matches">Все меры плана (${total})</button>`:'<button class="text-btn" data-catalog>Смотреть все меры</button>'}
-        ${docs.length?`<button class="text-btn" data-pack>Все документы <span data-doc-count="all">${countedDocs(docs)} из ${docs.length}</span></button>`:''}
+        ${total?`<button class="text-btn" data-dialog="matches">${icon("book")} Все меры <span>${total}</span></button>`:'<button class="text-btn" data-catalog>Смотреть все меры</button>'}
+        ${docs.length?`<button class="text-btn" data-pack>${icon("check")} Документы <span data-doc-count="all">${countedDocs(docs)} из ${docs.length}</span></button>`:''}
         <button class="text-btn" data-compare>Что изменится, если… ${icon("arrow")}</button>
       </div>
       <div class="plan-main">
-        ${steps.length?`<div class="plan-progress" tabindex="-1">
+        ${steps.length?`<div class="journey"><div class="plan-progress" tabindex="-1">
           <h2>${doneCount===steps.length?"Все визиты завершены":"Куда обратиться"}</h2>
           <span>Готово ${doneCount} из ${steps.length}</span>
           <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
@@ -870,7 +878,7 @@ function renderPlan() {
             <circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${100*doneCount/steps.length} 100"/>
           </svg>
         </div>
-        <ol class="step-list">${steps.map((s, i) => renderStep(s, i, i === firstTodo)).join("")}</ol>`:""}
+        <ol class="step-list" style="--places:${steps.length}">${steps.map((s, i) => renderStep(s, i, i === firstTodo)).join("")}</ol></div>`:""}
         <div class="finish">
           ${icon("info")}
           <div>
@@ -901,14 +909,21 @@ function renderPlan() {
       </div>
 
       <aside class="plan-side">
-        ${nearestHtml}
-        ${total || plan.deadlines.length ? renderDeadlines(plan) : ""}
+        ${renderFollowUps(data)}
+        ${timing}
         ${renderAnswers()}
         <button class="link-btn no-print" id="btn-glossary-plan" data-action="glossary">Словарь терминов</button>
       </aside>
     </div>
   `;
-
+  if(steps.length && !initial && changedVisit>=0) {
+    const list=navRoot().querySelector(".step-list");
+    list.children[changedVisit]?.classList.add("step-updated");
+    const delta=stepDone(steps[changedVisit])?1:-1;
+    const ring=navRoot().querySelector(".plan-progress circle+circle");
+    ring.style.setProperty("--previous-progress", String(100*(doneCount-delta)/steps.length));
+    ring.classList.add("progress-updated");
+  }
 }
 
 function shareLink() {
@@ -1065,13 +1080,23 @@ navRoot().addEventListener("click", (e) => {
   if (el.dataset.toggleStep !== undefined) {
     const idx = Number(el.dataset.toggleStep);
     const isOpen = el.getAttribute("aria-expanded") === "true";
+    const previous = navRoot().querySelector(".step-open .step-toggle");
+    const reduced = document.documentElement.dataset.motion === "reduce";
+    if(previous && !isOpen && !reduced) {
+      el.style.setProperty("--prev-x", `${previous.offsetLeft - el.offsetLeft}px`);
+      el.style.setProperty("--prev-y", `${previous.offsetTop - el.offsetTop}px`);
+    }
     openStep = isOpen ? -1 : idx;
     navRoot().querySelectorAll('[data-toggle-step]').forEach(button=>{
       const active=button===el&&!isOpen;
       button.setAttribute("aria-expanded", String(active));
+      button.classList.toggle("move",active && !!previous && !reduced);
       button.closest(".step").classList.toggle("step-open",active);
     });
-    if (el.getBoundingClientRect().top < 80 || !isOpen) el.scrollIntoView({block:"start"});
+    const bounds = el.getBoundingClientRect();
+    if (bounds.top < 0 || (!isOpen && bounds.bottom + 250 > window.innerHeight)) {
+      el.scrollIntoView({block:"start",behavior:reduced?"instant":"smooth"});
+    }
     return;
   }
 
@@ -1196,12 +1221,12 @@ function renderLegalCitation(c) {
 }
 
 function renderLegalBasis(item) {
-  return `<section class="detail-block legal-basis" aria-label="Правовое основание">
-    <h4>На чём основано (официальный текст закона)</h4>
+  return `<details class="detail-block legal-basis">
+    <summary>На чём основано · текст закона</summary>
     <ul class="legal-basis-list">${(item.legal_basis || []).map(renderLegalCitation).join("")}</ul>
     <p class="legal-basis-disclaimer"><small>Ссылки и цитаты взяты из официального текста на pravo.gov.ru автоматически.
       Пересказ условий в карточке составлен редакцией и юристом не проверялся — при расхождении верен текст закона.</small></p>
-  </section>`;
+  </details>`;
 }
 
 function catalogConditions(measure) {
@@ -1230,11 +1255,11 @@ function openCardModal(item, fromCatalog=false) {
   document.getElementById("detail-header").innerHTML = `
     <div>
       <div class="measure-top">
-        <span class="badge ${item.match_level === "matched" ? "badge-match" : "badge-clarify"}">
-          ${fromCatalog ? "Из каталога" : item.match_level === "matched" ? "Условия анкеты совпали" : "Требует уточнения"}
-        </span>
+        ${fromCatalog?'':`<span class="badge ${item.match_level === "matched" ? "badge-match" : "badge-clarify"}">
+          ${item.match_level === "matched" ? "Условия анкеты совпали" : "Требует уточнения"}
+        </span>`}
         <span class="badge badge-cat">${escapeHtml(m.category)}</span>
-        ${m.is_demo ? '<span class="badge badge-demo">Учебная демо-карточка</span>' : ""}
+        ${m.scope==='regional'?`<span class="badge">${escapeHtml(m.regions.join(', '))}</span>`:''}
       </div>
       <h3>${escapeHtml(m.title)}</h3>
     </div>
@@ -1247,18 +1272,21 @@ function openCardModal(item, fromCatalog=false) {
         : ""
     }
     <p class="detail-lead">${escapeHtml(m.short_description)}</p>
-    <div class="detail-block">
-      <h4>Куда обратиться</h4>
+    <div class="detail-start">
+      <h4>${icon('pin')} Куда обратиться</h4>
       <p>${escapeHtml(m.where_to_apply||m.how_to_apply[0])}</p>
-      ${m.instruction_url?`<a class="btn btn-primary prepare" id="instruction" href="${escapeHtml(m.instruction_url)}" target="_blank" rel="noopener noreferrer">Материалы ведомства ↗</a>`:""}
+      <div class="detail-actions">
+        <button id="detail-pocket" class="btn btn-primary">Открыть памятку ${icon('diagonal')}</button>
+        ${m.instruction_url?`<a class="text-btn" id="instruction" href="${escapeHtml(m.instruction_url)}" target="_blank" rel="noopener noreferrer">Сайт ведомства ${icon('diagonal')}</a>`:""}
+      </div>
     </div>
     ${fromCatalog?catalogConditions(m):""}
     ${!fromCatalog && item.reasons.length?`<div class="detail-block"><h4>Почему показываем эту меру</h4><ul>${item.reasons.map(r=>`<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`:''}
 
-    <div class="detail-block">
-      <h4>Размер выплаты или принцип расчёта</h4>
+    <details class="detail-block">
+      <summary>Размер выплаты или принцип расчёта</summary>
       <p>${escapeHtml(m.amount_or_calc)}</p>
-    </div>
+    </details>
 
     ${
       (!fromCatalog && item.missing_or_clarify.length) || m.clarifying_questions.length
@@ -1280,15 +1308,15 @@ function openCardModal(item, fromCatalog=false) {
         : ""
     }
 
-    <div class="detail-block">
-      <h4>Какие документы обычно нужны</h4>
+    <details class="detail-block">
+      <summary>Какие документы обычно нужны</summary>
       <ul>${m.documents.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
-    </div>
+    </details>
 
-    <div class="detail-block">
-      <h4>Как обратиться</h4>
+    <details class="detail-block">
+      <summary>Как обратиться</summary>
       <ol>${m.how_to_apply.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
-    </div>
+    </details>
 
     ${
       m.deadlines
@@ -1320,15 +1348,16 @@ function openCardModal(item, fromCatalog=false) {
       <span id="err-status" class="share-status" role="status"></span>
     </div>
 
-    <div class="meta-footer">
+    <details class="detail-block meta-disclosure"><summary>Кто и когда проверял</summary><div class="meta-footer">
       <span><strong>Источник:</strong> ${escapeHtml(m.official_source.title)}</span>
       <span><strong>Данные собраны:</strong> ${escapeHtml(m.data_collected_at)}</span>
       <span><strong>${m.is_demo?"Дата сверки командой":"Проверено экспертом"}:</strong> ${escapeHtml(m.verified_at || "не проверено")}</span>
       <span><strong>Следующая проверка:</strong> ${escapeHtml(m.next_review_at || "—")}</span>
       <span><strong>Редактор:</strong> ${escapeHtml(m.editor)} (v${m.version})</span>
-    </div>
+    </div></details>
   `;
 
+  byId("detail-pocket").onclick=()=>openPocket(m);
   byId("instruction")?.addEventListener("click",()=>trackEvent("instruction_clicked",m.id));
   byId("detail-body").querySelectorAll(".legal-basis a").forEach(a=>a.addEventListener("click",()=>trackEvent("instruction_clicked",m.id)));
   document.getElementById("btn-official-link").addEventListener("click", () => {

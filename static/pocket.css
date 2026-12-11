@@ -1,0 +1,61 @@
+#modal-pocket .modal {
+  width:min(520px,100%);padding:22px;display:grid;grid-template-rows:auto minmax(0,1fr);
+  overflow:hidden;background:var(--canvas)
+}
+#modal-pocket .modal-header {align-items:center;margin:0 0 16px 3px}
+#modal-pocket h3 {margin-top:0;font-size:1.55rem}
+#modal-pocket .modal-close {background:var(--surface)}
+#pocket-body {display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.pocket-scroll {overflow:auto;overscroll-behavior:contain;border-radius:20px}
+.pocket-ticket {background:var(--surface);border-radius:20px;overflow:hidden}
+.pocket-ticket header {background:linear-gradient(115deg,#e7fbfc,#a4edf4);padding:18px 22px 22px}
+html[data-theme=dark] .pocket-ticket header {background:linear-gradient(115deg,#16383f,#0a5462)}
+.pocket-stamp {display:flex;align-items:center;gap:10px;font-size:.92rem;font-weight:550;color:var(--brand)}
+.pocket-stamp time {margin-left:auto;font-size:.82rem;font-weight:450}
+.pocket-ticket h4 {font-size:1.36rem;margin-top:12px;line-height:1.15;text-wrap:pretty}
+.pocket-items {position:relative;display:grid;gap:17px;padding:20px 22px 22px;border-top:1.5px dashed var(--line-strong)}
+.pocket-items::before,.pocket-items::after {
+  content:"";position:absolute;background:var(--canvas);width:22px;height:22px;border-radius:50%;top:-12px
+}
+.pocket-items::before {left:-11px}
+.pocket-items::after {right:-11px}
+.pocket-demo {font-size:.875rem;line-height:1.35;color:var(--warning);background:var(--warning-bg);padding:8px 12px;border-radius:10px}
+.pocket-items h5 {color:var(--brand);font-weight:620;font-size:.97rem;margin:0 0 5px;display:flex;align-items:center;gap:7px}
+.pocket-items h5 .icon {width:18px;height:18px;stroke-width:2.1}
+.pocket-items section {font-size:.98rem;line-height:1.38}
+.pocket-items ul {list-style:none;padding:0;display:grid;gap:6px}
+.pocket-items li {position:relative;padding-left:25px}
+.pocket-items li::before {
+  position:absolute;content:"";left:5px;top:.52em;width:6px;height:6px;border-radius:50%;background:var(--brand)
+}
+.pocket-actions {padding-top:16px;text-align:center}
+.pocket-actions .btn {width:100%;min-height:52px}
+.pocket-actions p {font-size:.82rem;margin-top:8px;line-height:1.3}
+@media (max-width:767px) {
+  #modal-pocket .modal {padding:16px 14px max(16px,env(safe-area-inset-bottom))}
+  #modal-pocket .modal-header {margin-bottom:12px}
+  .pocket-ticket header,.pocket-items {padding:16px 17px}
+  .pocket-items {gap:14px}
+  .pocket-actions {padding-top:12px}
+}
+.pocket-stamp span {flex:1}
+@media (max-width:400px) {
+  #modal-pocket h3 {font-size:1.28rem}
+  .pocket-items {gap:12px}
+  .pocket-demo {font-size:.84rem;padding:7px 10px}
+  .pocket-ticket h4 {font-size:1.24rem;margin-top:8px}
+  .pocket-items ul {gap:4px}
+}
+@media (max-height:460px) {
+  #modal-pocket .modal {display:block;overflow:auto}
+  #pocket-body {display:block}
+  .pocket-scroll {overflow:visible}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-motion=reduce]) .pocket-ticket {animation:ticket-unfold .56s var(--ease)}
+  html:not([data-motion=reduce]) .pocket-actions button:hover .icon {transform:translateY(3px)}
+}
+@keyframes ticket-unfold {
+  from {opacity:.3;transform:translateY(-28px) scale(.96)}
+  to {opacity:1;transform:none}
+}

@@ -43,6 +43,17 @@ def test_health_and_security_headers(api):
     assert "frame-ancestors 'none'" in ready.headers["Content-Security-Policy"]
 
 
+def test_presentation_links(api):
+    client, _ = api
+    for path in ("/present", "/present/", "/presentation/"):
+        page = client.get(path, follow_redirects=False)
+        assert page.status_code == 200 and 'id="deck"' in page.text
+        if path != "/presentation/":
+            assert '<base href="/presentation/">' in page.text
+    assert client.get("/presentation/deck.js").status_code == 200
+    assert client.get("/presentation/assets/compare.webp").status_code == 200
+
+
 def test_evaluate_returns_plan_and_ruleset_version(demo_api):
     client, _ = demo_api
     body = client.post("/api/evaluate", json={"region": "Смоленская область", "age": 19, "status": "orphan",

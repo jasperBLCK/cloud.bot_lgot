@@ -23,11 +23,11 @@ async function check(browser, mode) {
     const orbit=page.locator(".topic-0");
     const frame=()=>page.screenshot({clip:{x:650,y:170,width:600,height:95}});
     const sample=()=>orbit.evaluate(el=>el.style.transform);
-    await page.waitForSelector(".measure-line");
+    await page.waitForSelector(".choice:enabled");
     if(mode!=="poster") await page.waitForSelector(".globe.rendered");
     assert.equal(await region.evaluate(el=>el.classList.contains("rendered")), mode!=="poster");
     assert.equal(page.workers().some(w=>w.url().endsWith("orb-worker.js")), mode==="worker");
-    assert.equal(await page.locator(".directory-top").evaluate(el=>el.clientWidth),1512);
+    assert.equal(await page.locator(".directory-top").evaluate(el=>el.clientWidth),1160);
     await page.click(".pause");
     await page.waitForTimeout(300);
     const paused=await frame(), position=await sample();
@@ -38,10 +38,22 @@ async function check(browser, mode) {
     await page.waitForTimeout(480);
     assert.notEqual(await sample(),position);
     if(mode!=="poster")assert(!(await frame()).equals(paused),"Блики остались на месте");
+    await page.locator(".ticket").scrollIntoViewIfNeeded();
+    await page.waitForSelector(".guide.present");
+    const flip=()=>page.locator(".ticket").evaluate(async ticket=>{
+      const before=ticket.textContent;
+      ticket.focus();
+      ticket.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+      const animations=ticket.getAnimations();
+      await Promise.all(animations.map(a=>a.finished));
+      return {changed:ticket.textContent!==before,animated:animations.length>0};
+    });
+    assert.deepEqual(await flip(),{changed:true,animated:true});
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.locator(".pause").waitFor({state:"hidden"});
     await page.setViewportSize({width:390,height:844});
     await page.waitForTimeout(250);
+    assert.deepEqual(await flip(),{changed:true,animated:false});
     const fixed=await sample();
     await page.waitForTimeout(160);
     assert.equal(await sample(),fixed);

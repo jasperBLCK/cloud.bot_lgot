@@ -2,6 +2,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: navigator
       POSTGRES_USER: navigator
@@ -19,12 +20,13 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${NAVIGATOR_PORT:-8000}:8000"
     environment:
       APP_ENV: ${APP_ENV:-demo}
       DATABASE_URL: postgresql+psycopg://navigator:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/navigator
       EDITOR_TOKEN_SHA256: ${EDITOR_TOKEN_SHA256:-}
       LEGAL_SYNC_INTERVAL_HOURS: ${LEGAL_SYNC_INTERVAL_HOURS:-24}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     restart: unless-stopped
 
 volumes:

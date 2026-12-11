@@ -30,6 +30,7 @@ const topics = [
   ["Правовая помощь", "Консультация юриста"],
 ];
 let demoMode = false;
+let hasExamples = false;
 document.querySelectorAll("[data-icon]").forEach(el => {el.innerHTML = icon(el.dataset.icon)});
 function menuState(id, open) {
   const button = byId(id);
@@ -113,14 +114,64 @@ document.addEventListener('click', e => {
   }
 });
 let catalog = [], topic = '';
+
+// Сопоставляем бытовые слова с данными полученных карточек.
+// Поиск не определяет право на поддержку и не отправляет текст запроса на сервер.
+function matchesSituation(word, m, title) {
+  switch (m.category) {
+    case "Жильё":
+      if (/^(жить|негде|жиль|жилищ|квартир)/.test(word)) return true;
+      if (/^(снима|аренд)/.test(word)) return m.rules?.housing_status?.includes("renting") === true;
+      if (/^ипотек/.test(word)) return /ипотек/i.test(m.short_description);
+      break;
+    case "Работа":
+      if (/^(работ|безработ|трудоустр|ваканс|занятост)/.test(word)) return true;
+      break;
+    case "Правовая помощь":
+      if (/^(юрист|юридич|адвокат|жалоб|отказ|консультаци)/.test(word)) return true;
+      break;
+    case "Учёба":
+    case "Повседневные расходы":
+      if (/^(учусь|студент)/.test(word)) return !!m.rules?.study_status?.length;
+      if (/^(учеб[аыеу]|колледж|техникум|вуз)/.test(word))
+        return m.category==="Учёба" || !!m.rules?.study_status?.length;
+  }
+  if (/^(деньг|денег|выплат)/.test(word)) return /стипенди|пособи|выплат/.test(title) || /выплата на/i.test(m.short_description);
+  if (/^(автобус|транспорт|трамва|проездн|билет|поездк)/.test(word)) return title.includes("проезд");
+  if (/^(книг|тетрад|учебник|канцтовар)/.test(word)) return title.includes("учебник");
+  if (/^академ/.test(word)) return title.includes("отпуск");
+  if (/^(стипух|стипенди)/.test(word)) return title.includes("стипенди");
+  if (/^бесплатн/.test(word)) return title.includes("бесплатн");
+  return false;
+}
+
 function filterMeasures(items, category, query) {
-  const clean = text => text.toLowerCase().replaceAll("ё","е").trim();
-  const tokens=clean(query).split(/\s+/);
-  return items.filter(({measure:m})=>{
-    if(category && m.category!==category && !(category==="Учёба" && m.category==="Повседневные расходы" && m.rules.study_status?.length)) return false;
-    const words=clean([m.title,m.short_description,m.category,m.where_to_apply,...m.regions,m.scope==="federal"?"вся Россия":""].join(" "));
-    return tokens.every(token=>words.includes(token));
+  const clean = text => text.toLowerCase().replaceAll("ё","е").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  const filler=/^(в|на|для|с|у|по|о|и|из|за|без|я|мне|меня|нет|своей|своего|где|как|нужен|нужна|нужно|нужны|ищу|найти|получить|хочу|не|могу)$/;
+  const tokens=clean(query).replace("помощь с ","").split(" ").filter(word=>word && !filler.test(word));
+  const candidates=items.filter(({measure:m})=>{
+    // В разделе учёбы также доступен проезд для учащихся.
+    const studyTravel=m.category==="Повседневные расходы" && m.rules?.study_status?.length;
+    return !category || m.category===category || (category==="Учёба" && studyTravel);
   });
+  if(!tokens.length) return candidates;
+  const results=[];
+  for (const item of candidates) {
+    const m=item.measure;
+    const title=clean(m.title);
+    const fields=clean([m.short_description,m.category,m.where_to_apply,...m.regions,m.scope==="federal"?"вся Россия":""].join(" "));
+    let score=0;
+    // Учитываем все значимые слова. При равном счёте сохраняем порядок каталога.
+    const matches=tokens.every(word=>{
+      if(title.includes(word)) score+=4;
+      else if(matchesSituation(word,m,title)) score+=2;
+      else if(fields.includes(word)) score+=1;
+      else return false;
+      return true;
+    });
+    if(matches) results.push({item,score});
+  }
+  return results.sort((a,b)=>b.score-a.score).map(row=>row.item);
 }
 function renderCatalog() {
   const list=filterMeasures(catalog,topic,byId('catalog-search').value);
@@ -161,8 +212,12 @@ byId('catalog-items').onclick = e => {
 };
 fetch('/api/config').then(r=>r.json()).then(config=>{
   demoMode = config.environment==='demo';
+  hasExamples = demoMode || config.environment==='preview';
+  if(hasExamples) {
+    document.querySelectorAll('[data-demo]:not(#btn-reset-db)').forEach(n=>n.hidden=false);
+  }
   if(demoMode) {
-    document.querySelectorAll('[data-demo]').forEach(n=>n.hidden=false);
+    byId('test-panel').hidden=false;
     byId('demo-hint').textContent = config.editor_demo_hint || '';
     byId('editor-pin-input').value = config.editor_demo_hint?.split(' ').at(-1) || '';
   }

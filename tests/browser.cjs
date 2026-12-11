@@ -17,7 +17,53 @@ const origin = "http://127.0.0.1:8766";
     const config=await (await p.request.get(origin+"/api/config")).json();
     assert(config.demo && config.editor_demo_hint);
     await p.goto(origin);
-    await wait(".measure-line");
+    await wait(".choice:enabled");
+    assert(await p.locator("#measure-results").isHidden());
+    for (const [category,id] of [
+      ["Работа","fed-unemployment-benefit"],
+      ["Учёба","fed-social-stipend"],
+      ["Правовая помощь","fed-free-legal-aid"],
+      ["Жильё","fed-housing-right"],
+    ]) {
+      const card=p.locator(`.choice[data-category="${category}"]`);
+      await card.click();
+      assert.equal(await card.getAttribute("aria-pressed"),"true");
+      await wait(`.measure-line[data-id="${id}"]`);
+    }
+    assert.equal(await text("#ticket-index"),"1 / 2");
+    const firstTitle=await text(".ticket strong");
+    await click(".flipper button:last-child");
+    assert.equal(await text("#ticket-index"),"2 / 2");
+    const secondTitle=await text(".ticket strong");
+    assert.notEqual(firstTitle,secondTitle);
+    await click("#open-pass");
+    await wait("#modal-pocket.open");
+    assert.equal(await text(".pocket-ticket h4"),secondTitle);
+    assert(await p.locator(".pocket-ticket li").count()>0);
+    const [image]=await Promise.all([p.waitForEvent("download"),click("#pocket-save")]);
+    assert.equal(image.suggestedFilename(),"sfera.png");
+    const png=await require("node:fs/promises").readFile(await image.path());
+    assert.equal(png.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+    assert.equal(png.readUInt32BE(16),1000);
+    assert(png.readUInt32BE(20)>500);
+    await click('[data-close="modal-pocket"]');
+    await p.locator("#modal-pocket").waitFor({state:"hidden"});
+    await click(".flipper button:first-child");
+    assert.equal(await text(".ticket strong"),firstTitle);
+    await click(".ticket");
+    await wait("#modal-pocket.open");
+    assert.equal(await text(".pocket-ticket h4"),firstTitle);
+    await close();
+    await click("#reset-search");
+    assert(await p.locator("#measure-results").isHidden());
+    assert.equal(await p.locator('.choice[aria-pressed=true]').count(),0);
+    await p.fill("#measure-search","ищу работу");
+    assert.equal(await p.locator(".measure-line").count(),1);
+    assert.equal(await p.locator(".measure-line").getAttribute("data-id"),"fed-unemployment-benefit");
+    assert.equal(await text(".ticket strong"),await text(".measure-line"));
+    assert(await p.locator(".flipper button:last-child").isDisabled());
+    await click("#reset-search");
+    assert.equal(await p.inputValue("#measure-search"),"");
     await p.fill("#measure-search","проезд");
     assert.equal(await p.locator(".measure-line").count(),1);
     await p.fill("#measure-search","без результатов");
@@ -156,6 +202,6 @@ const origin = "http://127.0.0.1:8766";
     await click(action("archive"));
     await wait(action("publish"));
     assert.deepEqual(errors,[]);
-    console.log("OK · каталог, анкета, сравнение, обратная связь, визит, календарь, смена ответов, аналитика и версии");
+    console.log("OK · темы, поиск, памятка PNG, каталог, анкета, сравнение, обратная связь, визит, календарь, смена ответов, аналитика и версии");
   } finally {await b.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

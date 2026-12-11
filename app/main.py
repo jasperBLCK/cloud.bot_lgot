@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -533,6 +533,18 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             from tests.scenarios import run_all_scenarios
 
             return run_all_scenarios()
+
+    presentation = STATIC_DIR.parent / "presentation"
+    deck_index = presentation / "index.html"
+    if deck_index.is_file():
+        app.mount("/presentation", StaticFiles(directory=str(presentation), html=True), name="presentation")
+
+        @app.get("/present", include_in_schema=False)
+        @app.get("/present/", include_in_schema=False)
+        def present() -> HTMLResponse:
+            # Keep relative asset URLs usable in the offline deck and on both short URLs.
+            html = deck_index.read_text(encoding="utf-8")
+            return HTMLResponse(html.replace("<head>", '<head>\n  <base href="/presentation/">', 1))
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

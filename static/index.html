@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/static/flow.css" />
   <link rel="stylesheet" href="/static/staff.css" />
   <link rel="stylesheet" href="/static/landing.css" />
+  <link rel="stylesheet" href="/static/pocket.css" />
   <script src="/static/preferences.js"></script>
 </head>
 <body>
@@ -44,6 +45,7 @@
           <button id="staff-button" aria-expanded="false" aria-controls="staff-menu">Для фонда <span data-icon="diagonal"></span></button>
           <div id="staff-menu" hidden>
             <button data-dialog="demo" data-demo hidden>Примеры подбора</button>
+            <a href="/present" target="_blank" rel="noopener" data-demo hidden>Презентация <span data-icon="diagonal"></span></a>
             <button class="nav-tab" data-tab="editor">Кабинет редактора</button>
             <button class="nav-tab" data-tab="analytics">Аналитика</button>
           </div>
@@ -128,7 +130,7 @@
         <p id="privacy-guarantee" role="status">Собираем сводку…</p>
         <dl id="analytics-counters"></dl>
       </section>
-      <section class="staff-sheet" data-demo hidden>
+      <section class="staff-sheet" id="test-panel" hidden>
         <div class="staff-row">
           <div><h2>Проверка правил подбора</h2>
           <p>Тестовые анкеты проверят возрастные ограничения, регистрацию, противоречия и скрытые карточки.</p></div>
@@ -195,6 +197,12 @@
       <input type="text" id="catalog-search" aria-label="Поиск по мерам" placeholder="Например, стипендия или проезд"/>
       <div class="chips" id="catalog-tabs"></div>
       <div id="catalog-items" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="modal-pocket">
+    <div class="modal">
+      <div class="modal-header"><h3>Памятка с собой</h3><button class="modal-close" aria-label="Закрыть" data-close="modal-pocket">×</button></div>
+      <div id="pocket-body"></div>
     </div>
   </div>
   <div class="modal-backdrop" id="modal-visit">
@@ -373,6 +381,7 @@
 
   <script src="/static/ui.js"></script>
   <script src="/static/orb.js"></script>
+  <script src="/static/pocket.js"></script>
   <script src="/static/landing.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/visit.js"></script>

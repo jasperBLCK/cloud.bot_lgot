@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY data/*.json ./data/
 COPY static ./static
+COPY presentation ./presentation
 COPY tests ./tests
 
 RUN useradd --system --uid 10001 app && chown -R app /app
