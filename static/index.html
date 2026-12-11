@@ -5,16 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Навигатор мер поддержки — фонд «Дети наши»</title>
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#f5f5f7" />
-  <link rel="stylesheet" href="/static/ui.css" />
+  <meta name="theme-color" content="#101b4d" />
+  <link rel="preload" href="/static/fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/static/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main">К содержанию</a>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 34 34" aria-hidden="true">
+          <rect width="34" height="34" rx="10" fill="#ffd400" />
+          <path d="M8 25c6 0 4-8 9-8s3-8 9-8" fill="none" stroke="#ff4b2b" stroke-width="3.5" stroke-linecap="round" />
+          <circle cx="8" cy="25" r="3.5" fill="#fff" stroke="#101b4d" stroke-width="2.5" />
+          <circle cx="26" cy="9" r="3.5" fill="#101b4d" />
+        </svg>
+        <div>
         <div class="brand-title">Навигатор поддержки</div>
         <div class="brand-sub">фонд «Дети наши», пилот в Смоленской области</div>
+        </div>
       </div>
       <nav class="nav-tabs" aria-label="Разделы">
         <button class="nav-tab active" data-tab="chat">Навигатор</button>
@@ -24,24 +34,25 @@
     </div>
   </header>
 
-  <main class="container">
+  <main class="container" id="main">
     <!-- Навигатор -->
     <section id="tab-chat" class="tab-panel active">
+      <div id="nav-root"></div>
+
       <div class="demo-bar" aria-label="Примеры для показа">
-        <span class="demo-bar-label">Примеры:</span>
+        <span class="demo-bar-label">Готовые маршруты для показа:</span>
         <button class="btn btn-sm" id="preset-artem" title="19 лет, Смоленская область, учится очно">Артём, 19, студент</button>
         <button class="btn btn-sm" id="preset-maria" title="21 год, прописка в Смоленской области, живёт в Москве, статус «не знаю»">Мария, 21, не знает статус</button>
         <button class="btn btn-sm" id="preset-daniil" title="20 лет, Новосибирская область — региона нет в пилоте">Даниил, 20, другой регион</button>
         <button class="btn btn-sm" id="preset-conflict" title="Учится очно и ищет работу как безработный">Противоречие в ответах</button>
         <button class="btn btn-sm btn-danger" id="btn-reset-chat">Сбросить</button>
       </div>
-
-      <div id="nav-root"></div>
     </section>
 
     <!-- Кабинет редактора -->
-    <section id="tab-editor" class="tab-panel">
+    <section id="tab-editor" class="tab-panel page">
       <div class="lock" id="editor-lock">
+        <div>
         <h1>Кабинет редактора</h1>
         <p>
           Доступ только у уполномоченных сотрудников фонда. Редактор создаёт, исправляет, публикует и снимает
@@ -55,6 +66,8 @@
           Демо-PIN: <code>detinashi2026</code> (в продакшене — SSO / RBAC без хранения секретов в коде).
         </div>
         <div id="editor-login-error" class="alert alert-danger" style="display:none;margin-top:12px"></div>
+        </div>
+        <figure class="photo photo-cabinet" data-photo="cabinet" aria-hidden="true"></figure>
       </div>
 
       <div id="editor-workspace" style="display:none">
@@ -101,7 +114,7 @@
     </section>
 
     <!-- Аналитика, тесты и архитектура -->
-    <section id="tab-analytics" class="tab-panel">
+    <section id="tab-analytics" class="tab-panel page">
       <div class="page-head">
         <h1>Аналитика и проверка</h1>
         <p>Обезличенные счётчики пилота и автотесты правил подбора.</p>
@@ -307,6 +320,7 @@
     </div>
   </div>
 
+  <script src="/static/route.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/demand.js" defer></script>
 </body>

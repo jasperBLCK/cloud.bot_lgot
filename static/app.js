@@ -221,6 +221,16 @@ let explainOpen = false;
 let sharedNotice = false;
 let openStep = null;
 let planState = loadPlanState();
+// Какую анимацию появления показать при следующей отрисовке: её читает CSS из data-enter.
+let enterAnim = "intro";
+let prevStep = null;
+
+function takeEnter() {
+  const value = enterAnim || "none";
+  enterAnim = null;
+  navRoot().dataset.enter = value;
+  return value;
+}
 
 function loadPlanState() {
   try {
@@ -281,31 +291,55 @@ function render() {
 function goTo(nextView, { scroll = true } = {}) {
   view = nextView;
   explainOpen = false;
+  enterAnim = nextView;
+  if (nextView !== "question") prevStep = null;
   render();
   if (scroll) window.scrollTo({ top: 0 });
 }
 
 function renderIntro() {
   const started = STEPS.some((s) => isAnswered(s.key));
+  const answered = STEPS.filter((s) => isAnswered(s.key)).length;
+  takeEnter();
   navRoot().innerHTML = `
     <div class="intro">
-      <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
-      <p class="intro-lead">
-        ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
-      </p>
-      <button class="btn btn-primary btn-lg" data-action="start">${started ? "Продолжить" : "Начать"}</button>
-      <p class="intro-time">Займёт около двух минут</p>
-      <ul class="promise-list">
-        <li><strong>Без регистрации</strong><span>Не нужны имя, паспорт, СНИЛС и Госуслуги.</span></li>
-        <li><strong>Ответы остаются у вас</strong><span>Они хранятся только в этой вкладке и пропадут, когда вы её закроете.</span></li>
-        <li><strong>Можно не знать</strong><span>В каждом вопросе есть «Не знаю» и «Не хочу отвечать».</span></li>
-      </ul>
-      <p class="intro-note">
-        Навигатор не назначает выплаты и ничего не обещает. Он объясняет, что стоит проверить и куда обратиться.
-        Решение принимают государственные органы.
-      </p>
+      <div class="intro-hero">
+        <div class="intro-top">
+          <div>
+            <ul class="intro-facts">
+              <li>${STEPS.length} вопросов</li>
+              <li>около двух минут</li>
+              <li>без регистрации</li>
+            </ul>
+            <h1 class="intro-title">Какая поддержка вам положена и с чего начать</h1>
+            <p class="intro-lead">
+              ${STEPS.length} коротких вопросов. В конце — личный план: куда идти, что взять с собой и какие сроки нельзя пропустить.
+            </p>
+            <div class="intro-cta">
+              <button class="btn btn-primary btn-lg btn-go" data-action="start">${started ? "Продолжить" : "Начать"}</button>
+              <p class="intro-time">Займёт около двух минут</p>
+            </div>
+          </div>
+          <figure class="photo photo-hero" data-photo="hero" aria-hidden="true"></figure>
+        </div>
+        <div class="route-hero" id="route-hero"></div>
+      </div>
+      <div class="intro-body">
+        <ul class="promise-list">
+          <li><strong>Без регистрации</strong><span>Не нужны имя, паспорт, СНИЛС и Госуслуги.</span></li>
+          <li><strong>Ответы остаются у вас</strong><span>Они хранятся только в этой вкладке и пропадут, когда вы её закроете.</span></li>
+          <li><strong>Можно не знать</strong><span>В каждом вопросе есть «Не знаю» и «Не хочу отвечать».</span></li>
+        </ul>
+        <figure class="photo photo-way" data-photo="way" aria-hidden="true"></figure>
+        <p class="intro-note">
+          Навигатор не назначает выплаты и ничего не обещает. Он объясняет, что стоит проверить и куда обратиться.
+          Решение принимают государственные органы.
+        </p>
+      </div>
     </div>
   `;
+  Route.hero(document.getElementById("route-hero"), STEPS.map((s) => s.short), answered);
+  Route.photos(navRoot());
 }
 
 function renderQuestion() {
@@ -343,30 +377,44 @@ function renderQuestion() {
       .join("")}</div>`;
   }
 
+  const railPct = (i) => `${(i / (STEPS.length - 1)) * 100}%`;
+  if (enterAnim === "question") enterAnim = prevStep !== null && currentStep < prevStep ? "back" : "fwd";
+  const railFrom = prevStep === null ? currentStep : prevStep;
+  prevStep = currentStep;
+  takeEnter();
+
   navRoot().innerHTML = `
     <div class="q-wrap">
-      <div class="q-card">
-        <div class="q-progress">
-          <div class="q-steps" role="progressbar" aria-label="Пройдено вопросов" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${currentStep}">
-            ${STEPS.map((_, i) => `<span class="${i < currentStep ? "is-done" : i === currentStep ? "is-current" : ""}"></span>`).join("")}
+      <div class="q-layout">
+        <div class="q-number" aria-hidden="true">${currentStep + 1}<small>${escapeHtml(step.short)}</small></div>
+        <div class="q-card">
+          <div class="q-progress">
+            <div class="rail" style="--from:${railPct(railFrom)};--to:${railPct(currentStep)}">
+              <div class="rail-line"><i></i></div>
+              <div class="q-steps" role="progressbar" aria-label="Пройдено вопросов" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${currentStep}">
+                ${STEPS.map((_, i) => `<span class="${i < currentStep ? "is-done" : i === currentStep ? "is-current" : ""}">${i + 1}</span>`).join("")}
+              </div>
+            </div>
+            <div class="q-progress-text">Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
           </div>
-          <div class="q-progress-text">Вопрос ${currentStep + 1} из ${STEPS.length}${editing ? ", вы меняете ответ" : ""}</div>
-        </div>
-        <h2 class="q-title">${escapeHtml(step.question)}</h2>
-        <p class="q-why">${escapeHtml(step.why)}</p>
-        <button class="link-btn" data-action="explain" aria-expanded="${explainOpen}">${explainOpen ? "Скрыть пояснение" : "Что это значит?"}</button>
-        ${explainOpen ? `<div class="q-explain">${escapeHtml(step.explain)}</div>` : ""}
-        ${answers}
-        <div class="soft-row">
-          <button class="opt opt-soft${value === "unknown" ? " selected" : ""}" data-val="unknown">${escapeHtml(soft.unknown || "Не знаю")}</button>
-          <button class="opt opt-soft${value === "skip" ? " selected" : ""}" data-val="skip">Не хочу отвечать</button>
-        </div>
-        <div class="q-nav">
-          <button class="btn" data-action="back">${editing ? "Вернуться к плану" : "Назад"}</button>
-          ${!editing && isAnswered(step.key) ? `<button class="btn" data-action="next">Дальше</button>` : ""}
+          <div class="q-body">
+            <h2 class="q-title">${escapeHtml(step.question)}</h2>
+            <p class="q-why">${escapeHtml(step.why)}</p>
+            <button class="link-btn" data-action="explain" aria-expanded="${explainOpen}">${explainOpen ? "Скрыть пояснение" : "Что это значит?"}</button>
+            ${explainOpen ? `<div class="q-explain">${escapeHtml(step.explain)}</div>` : ""}
+            ${answers}
+            <div class="soft-row">
+              <button class="opt opt-soft${value === "unknown" ? " selected" : ""}" data-val="unknown">${escapeHtml(soft.unknown || "Не знаю")}</button>
+              <button class="opt opt-soft${value === "skip" ? " selected" : ""}" data-val="skip">Не хочу отвечать</button>
+            </div>
+            <div class="q-nav">
+              <button class="btn" data-action="back">${editing ? "Вернуться к плану" : "Назад"}</button>
+              ${!editing && isAnswered(step.key) ? `<button class="btn btn-primary btn-go" data-action="next">Дальше</button>` : ""}
+            </div>
+            <p class="q-privacy">Ответы хранятся только в этой вкладке браузера.</p>
+          </div>
         </div>
       </div>
-      <p class="q-privacy">Ответы хранятся только в этой вкладке браузера.</p>
     </div>
   `;
 }
@@ -401,7 +449,13 @@ function showPlan() {
   openStep = null;
   view = "plan";
   explainOpen = false;
-  navRoot().innerHTML = `<div class="q-wrap"><div class="card">Составляем план…</div></div>`;
+  enterAnim = "plan";
+  prevStep = null;
+  navRoot().dataset.enter = "none";
+  navRoot().innerHTML = `<div class="plan-loading" role="status">
+    <svg viewBox="0 0 260 60" aria-hidden="true"><path d="M8 44C60 44 60 16 110 16s50 28 100 28 30-20 42-28" pathLength="1"></path></svg>
+    Составляем план…
+  </div>`;
   window.scrollTo({ top: 0 });
   evaluateSurvey();
 }
@@ -563,7 +617,7 @@ function renderStep(step, idx, isFirstTodo) {
   const clarify = stepClarify(step);
   const regNotes = [...new Set(step.items.map((it) => it.registration_note).filter(Boolean))];
   return `
-    <li class="step${done ? " step-done" : ""}${open ? " step-open" : ""}${isFirstTodo ? " step-first" : ""}">
+    <li class="step${done ? " step-done" : ""}${open ? " step-open" : ""}${isFirstTodo ? " step-first" : ""}" style="--i:${idx}">
       <div class="step-head">
         <span class="step-num">${idx + 1}</span>
         <button class="step-toggle" data-toggle-step="${idx}" aria-expanded="${open}">
@@ -661,7 +715,7 @@ function renderPlan() {
   }
   (data.contradictions || []).forEach((c) => {
     notices += `<div class="alert alert-danger"><strong>Ответы не сходятся.</strong> ${escapeHtml(c)}
-      <div class="no-print" style="margin-top:6px"><button class="link-btn" data-edit="study_status">Изменить ответ про учёбу</button> или <button class="link-btn" data-edit="employment_status">про работу</button></div></div>`;
+      <div class="no-print"><button class="link-btn" data-edit="study_status">Изменить ответ про учёбу</button> или <button class="link-btn" data-edit="employment_status">про работу</button></div></div>`;
   });
   if (data.region_notice) {
     notices += `<div class="alert ${data.supported_region ? "alert-info" : "alert-warn"}">${escapeHtml(data.region_notice)}</div>`;
@@ -702,6 +756,7 @@ function renderPlan() {
     : "";
 
   const a = data.audit;
+  takeEnter();
   navRoot().innerHTML = `
     <div class="plan">
       <div class="plan-head">
@@ -742,17 +797,23 @@ function renderPlan() {
               <ol class="step-list">${steps.map((s, i) => renderStep(s, i, i === firstTodo)).join("")}</ol>`
             : ""
         }
-        <p class="plan-disclaimer">${escapeHtml(data.disclaimer)}</p>
+        <div class="finish">
+          <figure class="photo photo-finish" data-photo="finish" aria-hidden="true"></figure>
+          <div>
+            <div class="finish-title">${steps.length ? "Дальше — по шагам, в своём темпе" : "Что важно знать"}</div>
+            <p class="plan-disclaimer">${escapeHtml(data.disclaimer)}</p>
+          </div>
+        </div>
         ${
           data.excluded && data.excluded.length
             ? `<details class="audit-box no-print"><summary>Почему в плане нет других мер (${data.excluded.length})</summary>${data.excluded
-                .map((e) => `<div style="margin-top:6px"><strong>${escapeHtml(e.title)}</strong> — ${escapeHtml(e.reason)}</div>`)
+                .map((e) => `<div class="cell-sub"><strong>${escapeHtml(e.title)}</strong> — ${escapeHtml(e.reason)}</div>`)
                 .join("")}</details>`
             : ""
         }
         <details class="audit-box no-print">
           <summary>Как составлен план</summary>
-          <div style="margin-top:6px">
+          <div>
             План собран по заранее записанным правилам, без нейросети. Дата проверки актуальности карточек: <strong>${escapeHtml(a.evaluation_date)}</strong>.
           </div>
           <div class="audit-grid">
@@ -772,6 +833,7 @@ function renderPlan() {
       </aside>
     </div>
   `;
+  Route.photos(navRoot());
 }
 
 function shareLink() {
@@ -914,6 +976,7 @@ navRoot().addEventListener("click", (e) => {
     const idx = Number(el.dataset.toggleStep);
     const isOpen = el.getAttribute("aria-expanded") === "true";
     openStep = isOpen ? -1 : idx;
+    enterAnim = "toggle";
     return renderPlan();
   }
 
@@ -1051,7 +1114,7 @@ function openCardModal(item) {
         <span class="badge badge-cat">${escapeHtml(m.category)}</span>
         ${m.is_demo ? '<span class="badge badge-demo">Учебная демо-карточка</span>' : ""}
       </div>
-      <h3 style="margin:6px 0 0">${escapeHtml(m.title)}</h3>
+      <h3>${escapeHtml(m.title)}</h3>
     </div>
   `;
 
@@ -1061,11 +1124,11 @@ function openCardModal(item) {
         ? '<div class="alert alert-warn">Это демонстрационная карточка для прототипа: перед реальным пилотом она проходит проверку эксперта фонда «Дети наши».</div>'
         : ""
     }
-    <p style="font-size:14px">${escapeHtml(m.short_description)}</p>
+    <p class="detail-lead">${escapeHtml(m.short_description)}</p>
 
     <div class="detail-block">
       <h4>Размер выплаты или принцип расчёта</h4>
-      <p style="font-size:14px;margin:0">${escapeHtml(m.amount_or_calc)}</p>
+      <p>${escapeHtml(m.amount_or_calc)}</p>
     </div>
 
     ${
@@ -1100,20 +1163,20 @@ function openCardModal(item) {
 
     ${
       m.deadlines
-        ? `<div class="detail-block"><h4>Сроки</h4><p style="font-size:14px;margin:0">${escapeHtml(m.deadlines)}</p></div>`
+        ? `<div class="detail-block"><h4>Сроки</h4><p>${escapeHtml(m.deadlines)}</p></div>`
         : ""
     }
 
     ${renderLegalBasis(item)}
 
-    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
+    <div class="detail-actions">
       <a class="btn btn-primary" href="${escapeHtml(m.official_source.url)}" target="_blank" rel="noopener noreferrer" id="btn-official-link">
-        Открыть официальный источник ↗
+        Открыть официальный источник
       </a>
       <button class="btn" id="btn-toggle-error-form">Сообщить о неточности</button>
     </div>
 
-    <div id="error-report-box" style="display:none;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
+    <div id="error-report-box" class="error-box" style="display:none">
       <div class="form-field">
         <label>Что не так? (без личных данных)</label>
         <select id="err-reason">
@@ -1129,7 +1192,7 @@ function openCardModal(item) {
         <input type="text" id="err-comment" placeholder="Например: изменился порядок подачи" />
       </div>
       <button class="btn btn-sm btn-primary" id="btn-send-error">Отправить редактору</button>
-      <span id="err-status" style="font-size:12px;margin-left:8px;color:var(--success)"></span>
+      <span id="err-status" class="share-status" role="status"></span>
     </div>
 
     <div class="meta-footer">
@@ -1296,7 +1359,7 @@ document.getElementById("review-queue").addEventListener("click", async (e) => {
       .map(
         (r) => `<div style="margin-top:6px"><a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.act_title)}${r.article === "*" ? " — новые законы об изменениях" : ", статья " + escapeHtml(r.article)}</a>
           (было: ${escapeHtml(r.checked_edition || "—")}, стало: ${escapeHtml(r.current_edition || "—")})
-          <pre style="white-space:pre-wrap;font-size:12px">${r.diff.map(escapeHtml).join("\n") || "Откройте закон по ссылке и сравните текст статьи."}</pre></div>`
+          <pre style="white-space:pre-wrap;font-size:13px">${r.diff.map(escapeHtml).join("\n") || "Откройте закон по ссылке и сравните текст статьи."}</pre></div>`
       )
       .join("");
   }
@@ -1384,12 +1447,12 @@ function renderEditorTable() {
         <tr>
           <td>
             <strong>${escapeHtml(m.title)}</strong>
-            <div style="font-size:12px;color:var(--muted)">${escapeHtml(m.id)} • ${escapeHtml(m.category)} • v${m.version}</div>
+            <div class="cell-sub">${escapeHtml(m.id)}, ${escapeHtml(m.category)}, v${m.version}</div>
           </td>
-          <td>${m.scope === "federal" ? "Вся РФ" : escapeHtml(m.regions.join(", "))}</td>
+          <td data-label="Регион">${m.scope === "federal" ? "Вся РФ" : escapeHtml(m.regions.join(", "))}</td>
           <td>
             ${statusBadge}
-            <div style="font-size:11px;color:var(--muted);margin-top:4px">
+            <div class="cell-sub">
               Проверено: ${escapeHtml(m.verified_at || "—")}<br/>
               След. проверка: ${escapeHtml(m.next_review_at || "—")}
             </div>
@@ -1474,7 +1537,7 @@ async function handleEditorAction(action, id) {
           <div class="test-row">
             <div>
               <strong>v${h.version}</strong> — ${escapeHtml(h.note)}
-              <div style="font-size:12px;color:var(--muted)">${escapeHtml(h.editor)} • ${escapeHtml(h.saved_at.slice(0, 19).replace("T", " "))} • статус: ${escapeHtml(h.snapshot.status)}</div>
+              <div class="cell-sub">${escapeHtml(h.editor)} • ${escapeHtml(h.saved_at.slice(0, 19).replace("T", " "))} • статус: ${escapeHtml(h.snapshot.status)}</div>
             </div>
             <button class="btn btn-sm" data-rollback="${h.version}">Откатить</button>
           </div>
@@ -1642,7 +1705,7 @@ document.getElementById("btn-run-tests").addEventListener("click", async () => {
         <div class="test-row">
           <div>
             <strong>${escapeHtml(r.code)}: ${escapeHtml(r.name)}</strong>
-            <div style="font-size:12px;color:var(--muted)">${escapeHtml(r.detail)}</div>
+            <div class="cell-sub">${escapeHtml(r.detail)}</div>
           </div>
           <span class="badge ${r.passed ? "badge-match" : "badge-danger"}">${r.passed ? "PASS" : "FAIL"}</span>
         </div>
