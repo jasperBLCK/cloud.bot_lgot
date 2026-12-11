@@ -212,7 +212,7 @@ class MeasureStore:
         if measure.status == "published":
             self.validate_for_publish(measure)
         measure = measure.model_copy(update={
-            "version": 1, "legal_state": "ok", "legal_note": None,
+            "version": 1, "legal_state": "ok", "legal_note": None, "pilot_approved": False, "is_demo": True,
             "legal_refs": self._trusted_refs(measure.legal_refs, []),
         })
         with self._engine.begin() as conn:
@@ -248,6 +248,8 @@ class MeasureStore:
                 publishing = updates.get("status", existing.status) == "published"
                 if publishing and (content_changed or existing.verification != "source_checked"):
                     raise NotAllowed(_NEEDS_REVIEWER)
+            if any(k != "status" and data.get(k) != v for k, v in updates.items()):
+                data.update(pilot_approved=False, is_demo=True)
             data.update(updates)
             data["version"] = existing.version + 1
             data["legal_state"] = existing.legal_state
@@ -280,6 +282,7 @@ class MeasureStore:
             data = dict(row[0])
             data["version"] = existing.version + 1
             data["editor"] = editor
+            data.update(pilot_approved=False, is_demo=True)
             # Откат возвращает текст карточки, но не отменяет факт изменения закона.
             data["legal_state"] = existing.legal_state
             data["legal_note"] = existing.legal_note
@@ -323,7 +326,7 @@ class MeasureStore:
                               actor, "legal_confirm")
 
     def approve(self, measure_id: str, reviewer_name: str, expected_version: Optional[int] = None,
-                publish: bool = False, actor: str = "reviewer") -> Measure:
+                publish: bool = False, actor: str = "reviewer", *, for_pilot: bool = False) -> Measure:
         """Проверяющий подтвердил карточку по первоисточнику (и при желании сразу публикует)."""
         with self._engine.begin() as conn:
             existing = self._get(conn, measure_id)
@@ -333,15 +336,19 @@ class MeasureStore:
                 raise VersionConflict("Карточка изменилась, пока вы её проверяли. Обновите страницу.")
             if existing.legal_state != "ok":
                 raise ValueError("Сначала разберите изменение закона-источника по этой карточке.")
+            if for_pilot and expected_version is None:
+                raise ValueError("Для допуска в пилот укажите проверенную версию.")
             updated = existing.model_copy(update={
                 "verification": "source_checked", "editor": reviewer_name,
                 "verified_at": _now().date().isoformat(), "version": existing.version + 1,
                 "status": "published" if publish else existing.status,
+                "is_demo": False if for_pilot else existing.is_demo,
+                "pilot_approved": for_pilot or existing.pilot_approved,
             })
             if updated.status == "published":
                 self.validate_for_publish(updated)
             return self._save(conn, existing, updated, "Проверяющий подтвердил карточку по первоисточнику",
-                              actor, "approve", {"published": updated.status == "published"})
+                              actor, "approve", {"published": updated.status == "published", "for_pilot": for_pilot})
 
     def reset_to_seed(self, actor: str = "editor") -> list[Measure]:
         with self._engine.begin() as conn:

@@ -44,7 +44,8 @@ class AnonymizedAnalytics:
     def report_error(self, report: ErrorReportInput) -> dict[str, Any]:
         self._bump("error_reported")
         now = datetime.now(timezone.utc)
-        comment = (report.comment or "").strip()
+        # Старые клиенты присылают свободный текст: в нём могут быть личные данные.
+        comment = ""
         with self._engine.begin() as conn:
             new_id = conn.execute(
                 insert(db.error_reports).values(
@@ -85,7 +86,7 @@ class AnonymizedAnalytics:
                 .limit(10)
             ).all()
         return {
-            "privacy_guarantee": "События полностью обезличены: не хранятся ФИО, IP, user_id, тексты сообщений и сочетания признаков анкеты.",
+            "privacy_guarantee": "В счётчиках нет IP, идентификаторов пользователей, текстов сообщений и сочетаний ответов анкеты.",
             "counters": {e: int(totals.get(e, 0)) for e in EVENTS},
             "top_viewed_cards": [{"card_id": c, "views": int(v)} for c, v in cards],
         }

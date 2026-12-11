@@ -34,6 +34,10 @@ class Settings:
     def is_demo(self) -> bool:
         return self.app_env == "demo"
 
+    @property
+    def pilot_only(self) -> bool:
+        return self.app_env not in {"demo", "preview"}
+
 
 def load_settings() -> Settings:
     app_env = os.getenv("APP_ENV", "demo").lower()

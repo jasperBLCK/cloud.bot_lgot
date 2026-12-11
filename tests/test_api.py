@@ -14,7 +14,7 @@ H = {"X-Editor-Token": TOKEN}
 
 def make_client(**overrides):
     settings = replace(load_settings(), **{
-        "app_env": "production",
+        "app_env": "preview",
         "database_url": "sqlite://",
         "editor_token_sha256": hashlib.sha256(TOKEN.encode()).hexdigest(),
         **overrides,
@@ -73,8 +73,8 @@ def test_rate_limit():
     assert client.get("/api/health/live").status_code == 200
 
 
-def test_demo_endpoints_disabled_in_production(api):
-    client, _ = api
+def test_demo_endpoints_disabled_in_production():
+    client, _ = make_client(app_env="production")
     assert client.post("/api/editor/reset", headers=H).status_code in (404, 405)
     assert client.get("/api/tests/run").status_code == 404
     assert "editor_demo_hint" not in client.get("/api/config").json()
