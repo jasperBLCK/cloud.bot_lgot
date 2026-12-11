@@ -13,8 +13,11 @@ from app.storage import MeasureStore
 def main() -> int:
     settings = load_settings()
     engine = make_engine(settings.database_url)
-    summary = LegalWatch(engine, MeasureStore(engine), http_fetcher(settings.legal_fetch_timeout)).sync()
+    watch = LegalWatch(engine, MeasureStore(engine), http_fetcher(settings.legal_fetch_timeout))
+    summary = watch.sync()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if "--export-snapshots" in sys.argv and not summary["errors"]:
+        print("snapshots exported:", watch.export_snapshots())
     return 1 if summary["errors"] else 0
 
 

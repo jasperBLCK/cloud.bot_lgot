@@ -18,6 +18,7 @@ from app.accounts import Principal, StaffDirectory
 from app.analytics import AnonymizedAnalytics
 from app.config import Settings, load_settings
 from app.db import make_engine
+from app.citations import build_citations, publication_problems
 from app.engine import SUPPORTED_REGIONS, evaluate_measures, is_expired
 from app.legal import ACTS, Fetcher, LegalWatch, http_fetcher
 from app.models import (
@@ -191,7 +192,10 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
 
     @app.post("/api/evaluate", response_model=EvaluationResponse)
     def evaluate(survey: SurveyInput) -> EvaluationResponse:
-        result = evaluate_measures(store.list_all(), survey, ruleset_version=store.ruleset_version())
+        result = evaluate_measures(
+            store.list_all(), survey, ruleset_version=store.ruleset_version(),
+            legal_basis=lambda m: build_citations(m, legal.snapshot),
+        )
         analytics.track(AnalyticsEventInput(event="survey_completed"))
         if not result.supported_region:
             analytics.track(AnalyticsEventInput(event="unsupported_region"))
@@ -266,6 +270,12 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             reasons = []
             if m.legal_state != "ok":
                 reasons.append({"code": "law_changed", "urgency": 0, "text": m.legal_note or "Изменился закон-источник."})
+            unconfirmed = publication_problems(m) if m.status == "published" else []
+            if m.status == "published" and not unconfirmed and not build_citations(m, legal.snapshot):
+                unconfirmed = ["Привязка к закону ещё не сверена с официальным текстом: запустите сверку."]
+            if unconfirmed:
+                reasons.append({"code": "legal_unconfirmed", "urgency": 0,
+                                "text": "Скрыта от пользователей: " + " ".join(unconfirmed)})
             if m.status == "published" and is_expired(m, today):
                 reasons.append({"code": "review_overdue", "urgency": 1, "text": f"Срок проверки истёк {m.next_review_at}; карточка скрыта от пользователей."})
             if by_card.get(m.id):
@@ -281,7 +291,7 @@ def create_app(settings: Optional[Settings] = None, legal_fetcher: Optional[Fetc
             if reasons:
                 reasons.sort(key=lambda r: r["urgency"])
                 items.append({"id": m.id, "title": m.title, "version": m.version, "status": m.status,
-                              "hidden_from_users": m.legal_state != "ok" or is_expired(m, today),
+                              "hidden_from_users": m.legal_state != "ok" or is_expired(m, today) or bool(unconfirmed),
                               "reasons": reasons})
         items.sort(key=lambda i: i["reasons"][0]["urgency"])
         return {"items": items, "open_reports": reports, "legal_sync": legal_freshness()}

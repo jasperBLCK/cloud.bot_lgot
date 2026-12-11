@@ -175,6 +175,9 @@ class MeasureStore:
                     datetime.strptime(value, "%Y-%m-%d")
                 except ValueError:
                     errors.append(f"Поле {field} должно быть датой в формате ГГГГ-ММ-ДД.")
+        from app.citations import publication_problems
+
+        errors += publication_problems(measure)
         if errors:
             raise ValueError(" ".join(errors))
 
@@ -187,8 +190,8 @@ class MeasureStore:
         """
         known = {(r.act_id, r.article): r for r in current}
         return [
-            known.get((r.act_id, r.article))
-            or LegalRef(act_id=r.act_id, article=r.article)
+            (known.get((r.act_id, r.article)) or LegalRef(act_id=r.act_id, article=r.article))
+            .model_copy(update={"clause": r.clause})
             for r in incoming
         ]
 

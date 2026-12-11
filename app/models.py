@@ -18,8 +18,30 @@ class LegalRef(BaseModel):
 
     act_id: str
     article: str
+    # Пункт (часть) статьи, на который опирается карточка: из него берётся цитата.
+    clause: Optional[str] = Field(default=None, pattern=r"^\d+(\.\d+)*$")
     checked_edition: Optional[str] = None
     checked_fingerprint: Optional[str] = None
+
+
+class LegalCitation(BaseModel):
+    """Ссылка на норму в том виде, в каком её видит пользователь. Собирается сервером из привязки
+    и сохранённого официального текста; свободный текст редактора сюда не попадает."""
+
+    act_id: str
+    act_title: str
+    url: str
+    # verified — статья найдена в официальном тексте, отпечаток совпал с проверенным;
+    # act_only — известен только акт, текст нормы автоматически не сверяется.
+    status: Literal["verified", "act_only"]
+    article: Optional[str] = None
+    clause: Optional[str] = None
+    heading: Optional[str] = None
+    edition: Optional[str] = None
+    quote: Optional[str] = None
+    quote_truncated: bool = False
+    text_fetched_at: Optional[str] = None
+    note: Optional[str] = None
 
 
 LegalState = Literal["ok", "changed", "missing"]
@@ -113,6 +135,7 @@ class EvaluatedMeasure(BaseModel):
     reasons: list[str]
     missing_or_clarify: list[str]
     registration_note: Optional[str] = None
+    legal_basis: list[LegalCitation] = Field(default_factory=list)
 
 
 class ExcludedMeasure(BaseModel):
@@ -142,6 +165,7 @@ class AuditTrace(BaseModel):
     filtered_archived: int
     filtered_expired: int
     filtered_legal_hold: int = 0
+    filtered_unconfirmed_legal: int = 0
     ruleset_version: str = ""
     supported_regions: list[str]
     evaluation_date: str
@@ -157,6 +181,7 @@ class EvaluationResponse(BaseModel):
     needs_clarification: list[EvaluatedMeasure] = Field(default_factory=list)
     fallback_guidance: Optional[str] = None
     legal_hold_notice: Optional[str] = None
+    legal_basis_notice: Optional[str] = None
     excluded: list[ExcludedMeasure] = Field(default_factory=list)
     action_plan: ActionPlan = Field(default_factory=ActionPlan)
     audit: AuditTrace

@@ -381,6 +381,10 @@ function renderResults(data) {
     html += `<div class="alert alert-info">${escapeHtml(data.age_pilot_notice)}</div>`;
   }
 
+  if (data.legal_basis_notice) {
+    html += `<div class="alert alert-info">${escapeHtml(data.legal_basis_notice)}</div>`;
+  }
+
   if (data.legal_hold_notice) {
     html += `<div class="alert alert-info">${escapeHtml(data.legal_hold_notice)}</div>`;
   }
@@ -485,6 +489,19 @@ function renderMeasureCard(item) {
   `;
 }
 
+function renderLegalCitation(c) {
+  const where = [c.article ? `статья ${c.article}` : "", c.clause ? `пункт (часть) ${c.clause}` : ""].filter(Boolean).join(", ");
+  const meta = c.status === "verified"
+    ? `Редакция от ${escapeHtml(c.edition || "—")}; текст сверен с порталом ${escapeHtml(c.text_fetched_at || "—")}.`
+    : "Текст нормы автоматически не сверяется.";
+  return `<div style="font-size:14px;margin:0 0 10px">
+    <a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.act_title)}${where ? ", " + escapeHtml(where) : ""}</a>
+    ${c.heading ? `<div style="font-size:13px">${escapeHtml(c.heading)}</div>` : ""}
+    ${c.quote ? `<blockquote style="margin:6px 0;padding-left:10px;border-left:3px solid #ccc;font-size:13px">«${escapeHtml(c.quote)}${c.quote_truncated ? "…" : ""}»</blockquote>` : ""}
+    <div style="font-size:12px">${meta}${c.note ? " " + escapeHtml(c.note) : ""}</div>
+  </div>`;
+}
+
 function openCardModal(item) {
   const m = item.measure;
   trackEvent("card_viewed", m.id);
@@ -550,6 +567,15 @@ function openCardModal(item) {
         ? `<div class="detail-block"><h4>Сроки</h4><p style="font-size:14px;margin:0">${escapeHtml(m.deadlines)}</p></div>`
         : ""
     }
+
+    <div class="detail-block">
+      <h4>На чём основано (официальный текст закона)</h4>
+      ${(item.legal_basis || []).map(renderLegalCitation).join("")}
+      <p style="font-size:12px;margin:8px 0 0;color:var(--text-muted, #666)">
+        Ссылки и цитаты взяты из официального текста на pravo.gov.ru автоматически. Пересказ условий в карточке
+        составлен редакцией и юристом не проверялся — при расхождении верен текст закона.
+      </p>
+    </div>
 
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
       <a class="btn btn-primary" href="${escapeHtml(m.official_source.url)}" target="_blank" rel="noopener noreferrer" id="btn-official-link">
