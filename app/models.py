@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 MeasureStatus = Literal["draft", "published", "archived"]
@@ -48,6 +48,17 @@ LegalState = Literal["ok", "changed", "missing"]
 Verification = Literal["source_checked", "needs_expert"]
 
 
+CheckKey = Literal["graduating", "continuing_budget", "housing_list", "income_confirmed", "previously_unemployed"]
+CheckAnswer = Literal["yes", "no", "unknown", "skip"]
+
+# Старые учебные записи в JSON не содержат checks. Явный {} оставляем без изменений.
+DEMO_CHECKS = {
+    "fed-graduation-allowance": {"graduating": "yes", "continuing_budget": "no"},
+    "fed-housing-payment": {"housing_list": "yes", "income_confirmed": "yes"},
+    "fed-unemployment-benefit": {"previously_unemployed": "no"},
+}
+
+
 class MeasureRules(BaseModel):
     age_min: Optional[int] = None
     age_max: Optional[int] = None
@@ -57,9 +68,19 @@ class MeasureRules(BaseModel):
     study_status: Optional[list[str]] = None
     employment_status: Optional[list[str]] = None
     housing_status: Optional[list[str]] = None
+    checks: dict[CheckKey, Literal["yes", "no"]] = Field(default_factory=dict)
 
 
 class Measure(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_demo_checks(cls, data):
+        if isinstance(data, dict) and data.get("is_demo") is True and isinstance(data.get("rules"), dict):
+            key = data.get("id")
+            if isinstance(key, str) and key in DEMO_CHECKS and "checks" not in data["rules"]:
+                return {**data, "rules": {**data["rules"], "checks": DEMO_CHECKS[key]}}
+        return data
+
     id: str = Field(..., min_length=2)
     title: str = Field(..., min_length=3)
     category: str
@@ -82,6 +103,7 @@ class Measure(BaseModel):
     editor: str
     status: MeasureStatus = "draft"
     is_demo: bool = True
+    pilot_approved: bool = False
     version: int = 1
     where_to_apply: Optional[str] = None
     priority: int = Field(default=50, ge=0, le=100)
@@ -127,6 +149,11 @@ class SurveyInput(BaseModel):
     study_status: Optional[str] = None
     employment_status: Optional[str] = None
     housing_status: Optional[str] = None
+    graduating: Optional[CheckAnswer] = None
+    continuing_budget: Optional[CheckAnswer] = None
+    housing_list: Optional[CheckAnswer] = None
+    income_confirmed: Optional[CheckAnswer] = None
+    previously_unemployed: Optional[CheckAnswer] = None
     # Необязательно: только месяц рождения (без дня и года) — чтобы точнее посчитать срок до возрастной границы.
     birth_month: Optional[int] = Field(default=None, ge=1, le=12)
 
@@ -165,6 +192,8 @@ class PlanStep(BaseModel):
     first_action: str
     needs_clarification: bool = False
     items: list[PlanStepItem] = Field(default_factory=list)
+    visit_script: str = ""
+    documents_to_confirm: list[str] = Field(default_factory=list)
 
 
 class PlanDeadline(BaseModel):
@@ -184,11 +213,51 @@ class PlanDeadline(BaseModel):
     text: str
 
 
+class FollowUp(BaseModel):
+    field: str
+    question: str
+    measure_ids: list[str]
+    resolves: int
+    options: dict[str, str] = Field(default_factory=dict)
+
+
 class ActionPlan(BaseModel):
     steps: list[PlanStep] = Field(default_factory=list)
     documents_checklist: list[str] = Field(default_factory=list)
     next_best_question: Optional[str] = None
+    follow_ups: list[FollowUp] = Field(default_factory=list)
     deadlines: list[PlanDeadline] = Field(default_factory=list)
+
+
+class PlanSelection(BaseModel):
+    survey: SurveyInput
+    # id -> версия из результата подбора
+    selected: dict[str, int] = Field(min_length=1, max_length=30)
+
+
+class DocumentUse(BaseModel):
+    key: str
+    name: str
+    measure_ids: list[str] = Field(default_factory=list)
+    confirm_first: bool = True
+
+
+class ReadinessInput(PlanSelection):
+    states: dict[str, Literal["ready", "missing", "unsure"]] = Field(default_factory=dict, max_length=300)
+
+
+class SimulationInput(BaseModel, extra="forbid"):
+    before: SurveyInput
+    after: SurveyInput
+
+
+class SelectedPlan(BaseModel):
+    disclaimer: str
+    date: str
+    action_plan: ActionPlan
+    first_visit: Optional[str]
+    documents: list[DocumentUse]
+    memo: str
 
 
 class AuditTrace(BaseModel):
@@ -199,6 +268,7 @@ class AuditTrace(BaseModel):
     filtered_expired: int
     filtered_legal_hold: int = 0
     filtered_unconfirmed_legal: int = 0
+    filtered_pilot: int = 0
     ruleset_version: str = ""
     supported_regions: list[str]
     evaluation_date: str
@@ -215,6 +285,7 @@ class EvaluationResponse(BaseModel):
     fallback_guidance: Optional[str] = None
     legal_hold_notice: Optional[str] = None
     legal_basis_notice: Optional[str] = None
+    coverage_notice: Optional[str] = None
     excluded: list[ExcludedMeasure] = Field(default_factory=list)
     action_plan: ActionPlan = Field(default_factory=ActionPlan)
     audit: AuditTrace

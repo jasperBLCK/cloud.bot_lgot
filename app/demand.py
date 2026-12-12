@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
 from app import db
-from app.engine import SUPPORTED_REGIONS, UNKNOWN_VALUES, evaluate_measures, is_expired
+from app.engine import QUESTION_BY_FIELD, SUPPORTED_REGIONS, UNKNOWN_VALUES, evaluate_measures, is_expired
 from app.models import EvaluationResponse, Measure, SurveyInput
 
 log = logging.getLogger("navigator")
@@ -52,7 +52,7 @@ FUNNEL_LABELS = {
 }
 # Причина «нужно уточнить», которая не связана с пропущенным ответом.
 AGE_RETAINED = "age_retained"
-CAUSE_LABELS = {**FIELD_LABELS, AGE_RETAINED: "Возраст выше порога (право могло сохраниться)"}
+CAUSE_LABELS = {**QUESTION_BY_FIELD, **FIELD_LABELS, AGE_RETAINED: "Возраст выше порога (право могло сохраниться)"}
 
 REGION_OTHER = "other"                  # текст не из перечня субъектов РФ
 REGION_NOT_SPECIFIED = "not_specified"  # «не знаю» / «не хочу отвечать»
@@ -119,7 +119,7 @@ _VOCAB: dict[str, tuple[set[str], set[str]]] = {
 }
 _CARD_VOCAB: dict[str, set[str]] = {
     "measure": {"matched", "clarify"},
-    "cause": {*FIELDS, AGE_RETAINED},
+    "cause": set(CAUSE_LABELS),
     "lost": set(LOST_REASONS),
     "card": set(CARD_EVENTS.values()),
     "report": set(REPORT_REASONS),
@@ -157,8 +157,11 @@ def clarify_causes(m: Measure, survey: SurveyInput) -> list[str]:
     causes: list[str] = []
     residence = None if survey.region in UNKNOWN_VALUES else survey.region
     registration = None if survey.registration_region in UNKNOWN_VALUES else survey.registration_region
-    if m.scope == "regional" and m.requires_registration_region and not registration and residence in m.regions:
-        causes.append("registration_region")
+    if m.scope == "regional":
+        if m.requires_registration_region and not registration:
+            causes.append("registration_region")
+        elif not m.requires_registration_region and not residence:
+            causes.append("region")
     rules = m.rules
     if rules.age_min is not None or rules.age_max is not None:
         if survey.age is None:
@@ -169,6 +172,7 @@ def clarify_causes(m: Measure, survey: SurveyInput) -> list[str]:
                            ("employment_status", rules.employment_status), ("housing_status", rules.housing_status)):
         if allowed and getattr(survey, field) in UNKNOWN_VALUES:
             causes.append(field)
+    causes.extend(key for key in rules.checks if getattr(survey, key) in UNKNOWN_VALUES)
     return causes
 
 

@@ -188,6 +188,7 @@
       "employment_status": [
         "seeking_first_job"
       ],
+      "checks": {"previously_unemployed": "no"},
       "housing_status": null
     },
     "exceptions": [
@@ -262,6 +263,7 @@
     ],
     "rules": {
       "age_min": 23,
+      "checks": {"housing_list": "yes", "income_confirmed": "yes"},
       "age_max": null,
       "retained_after_age_max": false,
       "statuses": [
@@ -355,7 +357,8 @@
         "full_time_budget"
       ],
       "employment_status": null,
-      "housing_status": null
+      "housing_status": null,
+      "checks": {"graduating": "yes", "continuing_budget": "no"}
     },
     "exceptions": [
       "Не выдаётся, если вы сразу продолжаете учиться очно на бюджете по следующей программе.",

@@ -11,6 +11,7 @@ from app.models import (
     EvaluatedMeasure,
     EvaluationResponse,
     ExcludedMeasure,
+    FollowUp,
     LegalCitation,
     Measure,
     PlanDeadline,
@@ -18,6 +19,7 @@ from app.models import (
     PlanStepItem,
     SurveyInput,
 )
+from app.pilot import pilot_blockers
 
 SUPPORTED_REGIONS = ["Смоленская область"]
 UNKNOWN_VALUES = {None, "", "unknown", "skip"}
@@ -99,6 +101,7 @@ def evaluate_measures(
     today: Optional[date] = None,
     ruleset_version: str = "",
     legal_basis: Optional[Callable[[Measure], list[LegalCitation]]] = None,
+    pilot_only: bool = False,
 ) -> EvaluationResponse:
     """`legal_basis` собирает для карточки ссылки на нормы из привязок и сохранённых официальных
     текстов. Карточка, для которой он ничего не вернул, пользователю не показывается."""
@@ -110,6 +113,7 @@ def evaluate_measures(
     filtered_expired = 0
     filtered_legal_hold = 0
     filtered_unconfirmed_legal = 0
+    filtered_pilot = 0
     active_measures: list[Measure] = []
 
     for m in measures:
@@ -136,6 +140,9 @@ def evaluate_measures(
             if not basis_by_id[m.id]:
                 filtered_unconfirmed_legal += 1
                 continue
+        if pilot_only and pilot_blockers(m, basis_by_id.get(m.id, []), eval_date):
+            filtered_pilot += 1
+            continue
         active_measures.append(m)
 
     residence_region = None if _is_unknown(survey.region) else survey.region
@@ -165,7 +172,7 @@ def evaluate_measures(
             )
     elif not effective_regions_known:
         region_notice = (
-            "Регион не указан — показаны федеральные меры. Укажите регион проживания или регистрации, "
+            "Регион не указан — региональные меры требуют уточнения. Укажите регион проживания или регистрации, "
             "чтобы проверить региональные доплаты."
         )
 
@@ -181,22 +188,33 @@ def evaluate_measures(
     matched: list[EvaluatedMeasure] = []
     needs_clarification: list[EvaluatedMeasure] = []
     excluded: list[ExcludedMeasure] = []
-    unknown_fields: dict[str, int] = {}
+    questions: dict[str, FollowUp] = {}
 
     upcoming: list[tuple[Measure, bool]] = []
 
     for m in sorted(active_measures, key=lambda x: (-x.priority, x.id)):
-        verdict = _evaluate_one(m, survey, residence_region, reg_region, unknown_fields)
+        verdict = _evaluate_one(m, survey, residence_region, reg_region)
         if verdict.reject_reason:
             excluded.append(ExcludedMeasure(id=m.id, title=m.title, reason=verdict.reject_reason))
             # Мера отсечена только из-за того, что возраст ещё не наступил? Тогда это будущий шаг плана.
             if survey.age is not None and m.rules.age_min is not None and survey.age < m.rules.age_min:
                 probe = _evaluate_one(
-                    m, survey.model_copy(update={"age": m.rules.age_min}), residence_region, reg_region, {}
+                    m, survey.model_copy(update={"age": m.rules.age_min}), residence_region, reg_region
                 )
                 if not probe.reject_reason:
                     upcoming.append((m, bool(probe.clarify)))
             continue
+        for key in verdict.missing:
+            if getattr(survey, key) in ("skip", "unknown") or (key == "age" and key in survey.model_fields_set):
+                continue
+            if key in m.rules.checks and key != verdict.missing[0]:
+                continue
+            if key not in questions:
+                questions[key] = FollowUp(field=key, question=QUESTION_BY_FIELD[key], measure_ids=[], resolves=0,
+                                          options=CHECK_OPTIONS if key in m.rules.checks else {})
+            questions[key].measure_ids.append(m.id)
+            if len(verdict.clarify) == 1:
+                questions[key].resolves += 1
         basis = basis_by_id.get(m.id, [])
         source = derived_source(basis)
         item = EvaluatedMeasure(
@@ -237,12 +255,21 @@ def evaluate_measures(
             "подтвердить по официальному тексту. Уточните доступные меры в органе опеки или соцзащите."
         )
 
+    coverage_notice = None
+    if not active_measures:
+        region_notice = None
+        coverage_notice = "Сейчас в базе нет доступных проверенных карточек. Это не означает, что вам не положена поддержка."
+        fallback_guidance = coverage_notice + " Уточните меры в соцзащите своего региона или на Госуслугах (gosuslugi.ru)."
+    elif filtered_pilot or filtered_expired:
+        coverage_notice = "Часть карточек пока не прошла проверку или требует обновления. Список может быть неполным."
+
     audit = AuditTrace(
         total_in_db=len(measures),
         active_evaluated=len(active_measures),
         filtered_draft=filtered_draft,
         filtered_archived=filtered_archived,
         filtered_expired=filtered_expired,
+        filtered_pilot=filtered_pilot,
         filtered_legal_hold=filtered_legal_hold,
         filtered_unconfirmed_legal=filtered_unconfirmed_legal,
         ruleset_version=ruleset_version,
@@ -251,7 +278,8 @@ def evaluate_measures(
     )
 
     return EvaluationResponse(
-        disclaimer=DISCLAIMER_TEXT,
+        disclaimer=("Учебные примеры, не рекомендации. " if any(m.is_demo for m in active_measures) else "") + DISCLAIMER_TEXT,
+        coverage_notice=coverage_notice,
         supported_region=supported_region,
         region_notice=region_notice,
         contradictions=contradictions,
@@ -263,13 +291,21 @@ def evaluate_measures(
         legal_basis_notice=legal_basis_notice,
         excluded=excluded,
         action_plan=build_action_plan(
-            matched, needs_clarification, unknown_fields, survey=survey, today=eval_date, upcoming=upcoming
+            matched, needs_clarification, list(questions.values()), survey=survey, today=eval_date, upcoming=upcoming
         ),
         audit=audit,
     )
 
 
+CHECK_OPTIONS = {"yes": "Да", "no": "Нет", "unknown": "Не знаю", "skip": "Не хочу отвечать"}
+
 QUESTION_BY_FIELD = {
+    "graduating": "Вы заканчиваете очную бюджетную программу в этом учебном году?",
+    "continuing_budget": "После выпуска вы сразу продолжаете учиться очно на бюджете по другой программе?",
+    "housing_list": "Вы включены в региональный список на получение жилья?",
+    "income_confirmed": "Можете подтвердить доход не ниже МРОТ за последние 12 месяцев? Сумму указывать не нужно.",
+    "previously_unemployed": "До нынешнего поиска работы вас уже признавали безработным в центре занятости?",
+    "region": "В каком регионе вы сейчас живёте?",
     "age": "Сколько вам полных лет?",
     "status": "Есть ли у вас статус ребёнка-сироты или лица из числа детей-сирот? Если не уверены — спросите в органе опеки.",
     "study_status": "Вы учитесь очно на бюджете?",
@@ -281,6 +317,7 @@ QUESTION_BY_FIELD = {
 
 @dataclass
 class _Verdict:
+    missing: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     clarify: list[str] = field(default_factory=list)
     reg_note: Optional[str] = None
@@ -292,14 +329,13 @@ def _evaluate_one(
     survey: SurveyInput,
     residence_region: Optional[str],
     reg_region: Optional[str],
-    unknown_fields: dict[str, int],
 ) -> _Verdict:
     """Трёхзначная логика: подходит / нужно уточнить / не подходит (с объяснением причины)."""
     v = _Verdict()
 
     def unknown(field_name: str, text: str) -> None:
         v.clarify.append(text)
-        unknown_fields[field_name] = unknown_fields.get(field_name, 0) + 1
+        v.missing.append(field_name)
 
     # 1. Регион
     if m.scope == "regional":
@@ -317,20 +353,20 @@ def _evaluate_one(
                     )
                 else:
                     v.reasons.append(f"Действует в регионе: {reg_region}")
-            elif residence_region in m.regions:
+            else:
                 unknown(
                     "registration_region",
-                    f"Мера привязана к постоянной регистрации в регионе «{m.regions[0]}» — уточните, совпадает ли прописка с регионом проживания.",
+                    f"Уточните, есть ли постоянная регистрация в регионе действия меры: {region_label}.",
                 )
                 v.reg_note = "Требуется регистрация в регионе действия меры."
-            else:
-                v.reject_reason = not_here
-                return v
         else:
-            if not residence_region or residence_region not in m.regions:
+            if not residence_region:
+                unknown("region", f"Уточните, живёте ли вы в регионе действия меры: {region_label}.")
+            elif residence_region not in m.regions:
                 v.reject_reason = not_here
                 return v
-            v.reasons.append(f"Действует в регионе: {residence_region}")
+            else:
+                v.reasons.append(f"Действует в регионе: {residence_region}")
     else:
         v.reasons.append("Федеральная мера — действует по всей России")
         if m.requires_registration_region and reg_region and residence_region and reg_region != residence_region:
@@ -391,6 +427,16 @@ def _evaluate_one(
             return v
         else:
             v.reasons.append(f"{ok_prefix}: {labels.get(value, value)}")
+    for key, expected in rules.checks.items():
+        answer = getattr(survey, key)
+        question = QUESTION_BY_FIELD[key]
+        if _is_unknown(answer):
+            unknown(key, question)
+        elif answer != expected:
+            v.reject_reason = f"Для этой меры на вопрос «{question}» нужен ответ «{CHECK_OPTIONS[expected]}»."
+            return v
+        else:
+            v.reasons.append(f"{question} — {CHECK_OPTIONS[answer]}")
     return v
 
 
@@ -498,7 +544,7 @@ def build_deadlines(
 def build_action_plan(
     matched: list[EvaluatedMeasure],
     needs_clarification: list[EvaluatedMeasure],
-    unknown_fields: dict[str, int],
+    follow_ups: list[FollowUp],
     survey: Optional[SurveyInput] = None,
     today: Optional[date] = None,
     upcoming: Optional[list[tuple[Measure, bool]]] = None,
@@ -531,18 +577,25 @@ def build_action_plan(
         if item.match_level == "matched":
             step.needs_clarification = False
         for doc in m.documents:
+            if item.match_level != "matched" and doc not in step.documents:
+                step.documents_to_confirm.append(doc)
             if doc not in step.documents:
                 step.documents.append(doc)
             if doc not in checklist:
                 checklist.append(doc)
     ordered = sorted(steps.values(), key=lambda s: s.needs_clarification)
-    next_q = None
-    if unknown_fields:
-        top = max(unknown_fields.items(), key=lambda kv: kv[1])[0]
-        next_q = QUESTION_BY_FIELD.get(top)
+    for step in ordered:
+        titles = "; ".join(step.measures)
+        step.visit_script = (
+            f"Здравствуйте! Хочу уточнить, могу ли я обратиться за поддержкой: {titles}. "
+            "Какие условия нужно подтвердить, какие документы принести и есть ли срок подачи?"
+        )
+    follow_ups.sort(key=lambda q: (-q.resolves, -len(q.measure_ids), q.field))
+    next_q = follow_ups[0].question if follow_ups else None
     deadlines = (
         build_deadlines([*matched, *needs_clarification], upcoming or [], survey, today or date.today())
         if survey is not None
         else []
     )
-    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=next_q, deadlines=deadlines)
+    return ActionPlan(steps=ordered, documents_checklist=checklist, next_best_question=next_q,
+                      follow_ups=follow_ups, deadlines=deadlines)
